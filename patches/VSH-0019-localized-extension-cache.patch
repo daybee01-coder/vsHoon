@@ -1,0 +1,76 @@
+diff --git a/src/vs/platform/extensionManagement/common/extensionsScannerService.ts b/src/vs/platform/extensionManagement/common/extensionsScannerService.ts
+index 7fea8e5dc8c1..21d855bbce80 100644
+--- a/src/vs/platform/extensionManagement/common/extensionsScannerService.ts
++++ b/src/vs/platform/extensionManagement/common/extensionsScannerService.ts
+@@ -7,6 +7,7 @@ import { coalesce } from '../../../base/common/arrays.js';
+ import { ThrottledDelayer } from '../../../base/common/async.js';
+ import * as objects from '../../../base/common/objects.js';
+ import { VSBuffer } from '../../../base/common/buffer.js';
++import { hash } from '../../../base/common/hash.js';
+ import { getErrorMessage } from '../../../base/common/errors.js';
+ import { getNodeType, parse, ParseError } from '../../../base/common/json.js';
+ import { getParseErrorMessage } from '../../../base/common/jsonErrorMessages.js';
+@@ -1032,6 +1033,10 @@ class CachedExtensionsScanner extends ExtensionsScanner {
+ 
+ 	private getCacheFile(input: ExtensionScannerInput): URI {
+ 		const profile = this.getProfile(input);
++		if (input.type === ExtensionType.System && input.language !== undefined) {
++			// Background scans without a language share this profile with localized workbench scans.
++			return this.uriIdentityService.extUri.joinPath(profile.cacheHome, `${BUILTIN_MANIFEST_CACHE_FILE}.${hash(input.language)}`);
++		}
+ 		return this.uriIdentityService.extUri.joinPath(profile.cacheHome, input.type === ExtensionType.System ? BUILTIN_MANIFEST_CACHE_FILE : USER_MANIFEST_CACHE_FILE);
+ 	}
+ 
+diff --git a/src/vs/platform/extensionManagement/test/node/extensionsScannerService.test.ts b/src/vs/platform/extensionManagement/test/node/extensionsScannerService.test.ts
+index 3df8ddb4f8f7..7e359f5458d9 100644
+--- a/src/vs/platform/extensionManagement/test/node/extensionsScannerService.test.ts
++++ b/src/vs/platform/extensionManagement/test/node/extensionsScannerService.test.ts
+@@ -3,9 +3,11 @@
+  *  Licensed under the MIT License. See License.txt in the project root for license information.
+  *--------------------------------------------------------------------------------------------*/
+ import assert from 'assert';
++import { timeout } from '../../../../base/common/async.js';
+ import { VSBuffer } from '../../../../base/common/buffer.js';
+ import { dirname, joinPath } from '../../../../base/common/resources.js';
+ import { URI } from '../../../../base/common/uri.js';
++import { runWithFakedTimers } from '../../../../base/test/common/virtualScheduling/index.js';
+ import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/common/utils.js';
+ import { INativeEnvironmentService } from '../../../environment/common/environment.js';
+ import { IExtensionsProfileScannerService, IProfileExtensionsScanOptions } from '../../common/extensionsProfileScannerService.js';
+@@ -104,6 +106,36 @@ suite('NativeExtensionsScanerService Test', () => {
+ 		assert.deepStrictEqual(actual[0].manifest, manifest);
+ 	});
+ 
++	suite('built-in extension cache validation', () => {
++		for (const updateTranslation of [false, true]) {
++			test(updateTranslation ? 'detects a changed localized manifest during a background scan' : 'ignores a concurrent scan without a language', async () => {
++				instantiationService.stub(INativeEnvironmentService, { ...instantiationService.get(INativeEnvironmentService), isBuilt: true });
++				const extension = await aSystemExtension(anExtensionManifest({ name: 'name', publisher: 'pub', displayName: '%displayName%' }));
++				const fileService = instantiationService.get(IFileService);
++				const koreanMessages = joinPath(extension, 'package.nls.ko.json');
++				await fileService.writeFile(joinPath(extension, 'package.nls.json'), VSBuffer.fromString(JSON.stringify({ displayName: 'Extension' })));
++				await fileService.writeFile(koreanMessages, VSBuffer.fromString(JSON.stringify({ displayName: '확장' })));
++
++				const workbenchScanner = disposables.add(instantiationService.createInstance(ExtensionsScannerService));
++				const backgroundScanner = disposables.add(instantiationService.createInstance(ExtensionsScannerService));
++				const cacheChanges: ExtensionType[] = [];
++				disposables.add(workbenchScanner.onDidChangeCache(type => cacheChanges.push(type)));
++				await runWithFakedTimers({}, async () => {
++					await workbenchScanner.scanSystemExtensions({ language: 'ko' }); // Seed the cache.
++					const [localized] = await workbenchScanner.scanSystemExtensions({ language: 'ko' });
++					if (updateTranslation) {
++						await fileService.writeFile(koreanMessages, VSBuffer.fromString(JSON.stringify({ displayName: '새 확장' })));
++					}
++					const [unlocalized] = await backgroundScanner.scanSystemExtensions({});
++					assert.deepStrictEqual([localized.manifest.displayName, unlocalized.manifest.displayName], ['확장', 'Extension']);
++					await timeout(5000);
++				});
++
++				assert.deepStrictEqual(cacheChanges, updateTranslation ? [ExtensionType.System] : []);
++			});
++		}
++	});
++
+ 	test('scan user extensions', async () => {
+ 		const manifest: Partial<IScannedExtensionManifest> = anExtensionManifest({ 'name': 'name', 'publisher': 'pub' });
+ 		const extensionLocation = await aUserExtension(manifest);

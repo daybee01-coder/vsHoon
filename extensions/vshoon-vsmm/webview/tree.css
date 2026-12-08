@@ -1,0 +1,769 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+html, body, #app {
+	height: 100%;
+	margin: 0;
+	padding: 0;
+	overflow: hidden;
+}
+
+body {
+	color: var(--vscode-sideBar-foreground, var(--vscode-foreground));
+	font-family: var(--vscode-font-family);
+	font-size: var(--vscode-font-size, 13px);
+	user-select: none;
+}
+
+.sidebar-shell {
+	display: flex;
+	flex-direction: column;
+	height: 100%;
+	overflow: hidden;
+}
+
+/* Top search & Notion-style primary actions */
+.sidebar-top {
+	flex: none;
+	padding: 8px 8px 6px;
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+.search-box {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	height: 30px;
+	padding: 0 8px;
+	border-radius: 7px;
+	background: var(--vscode-input-background);
+	border: 1px solid var(--vscode-input-border, var(--vscode-widget-border, rgba(128, 128, 128, 0.22)));
+	box-sizing: border-box;
+	transition: border-color 120ms ease;
+}
+
+.search-box:focus-within {
+	border-color: var(--vscode-focusBorder);
+}
+
+.search-box .icon-search {
+	width: 14px;
+	height: 14px;
+	opacity: 0.65;
+	flex: none;
+}
+
+.search-input {
+	flex: 1;
+	min-width: 0;
+	border: none;
+	background: transparent;
+	color: var(--vscode-input-foreground, var(--vscode-foreground));
+	font: inherit;
+	font-size: 12.5px;
+	outline: none;
+	padding: 0;
+}
+
+.search-input::placeholder {
+	color: var(--vscode-input-placeholderForeground, var(--vscode-descriptionForeground));
+}
+
+.kbd-hint {
+	flex: none;
+	font-family: var(--vscode-font-family);
+	font-size: 10.5px;
+	line-height: 1;
+	padding: 3px 5px;
+	border-radius: 4px;
+	color: var(--vscode-descriptionForeground);
+	background: var(--vscode-badge-background, rgba(128, 128, 128, 0.14));
+	opacity: 0.78;
+}
+
+.search-clear {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 18px;
+	height: 18px;
+	padding: 0;
+	border: none;
+	border-radius: 4px;
+	background: transparent;
+	color: var(--vscode-descriptionForeground);
+	cursor: pointer;
+}
+
+.search-clear:hover {
+	background: var(--vscode-list-hoverBackground);
+	color: var(--vscode-foreground);
+}
+
+.quick-actions {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+
+.quick-btn-group {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+}
+
+.quick-btn-group .quick-btn {
+	flex: 1;
+	min-width: 0;
+}
+
+.quick-format-btn {
+	flex: none;
+	height: 24px;
+	padding: 0 7px;
+	border: 1px solid var(--vscode-widget-border, rgba(128, 128, 128, 0.25));
+	border-radius: 5px;
+	background: transparent;
+	color: var(--vscode-descriptionForeground);
+	font: inherit;
+	font-size: 10.5px;
+	font-weight: 600;
+	letter-spacing: 0.03em;
+	cursor: pointer;
+	transition: background-color 100ms ease, color 100ms ease, border-color 100ms ease;
+}
+
+.quick-format-btn:hover,
+.quick-format-btn:focus-visible {
+	background: var(--vscode-list-hoverBackground);
+	color: var(--vscode-foreground);
+	border-color: var(--vscode-focusBorder);
+	outline: none;
+}
+
+.quick-btn {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	width: 100%;
+	height: 30px;
+	padding: 0 8px;
+	border: none;
+	border-radius: 6px;
+	background: transparent;
+	color: var(--vscode-sideBar-foreground, var(--vscode-foreground));
+	font: inherit;
+	font-size: 13px;
+	font-weight: 500;
+	text-align: left;
+	cursor: pointer;
+	box-sizing: border-box;
+	transition: background-color 100ms ease;
+}
+
+.quick-btn:hover {
+	background: var(--vscode-list-hoverBackground);
+}
+
+.quick-btn:focus-visible {
+	outline: 1px solid var(--vscode-focusBorder);
+	outline-offset: -1px;
+}
+
+.quick-btn svg {
+	width: 15px;
+	height: 15px;
+	opacity: 0.78;
+	flex: none;
+}
+
+/* Resizable Favorites / Notes sections */
+.sections {
+	flex: 1;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+}
+
+.section {
+	display: flex;
+	flex-direction: column;
+	min-height: 48px;
+	overflow: hidden;
+}
+
+.favorites-section {
+	flex: 0 0 auto;
+	height: 136px;
+}
+
+.favorites-section.is-empty {
+	height: 62px;
+}
+
+.notes-section {
+	flex: 1 1 0;
+	min-height: 84px;
+}
+
+.section-header {
+	flex: none;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	height: 26px;
+	padding: 4px 12px 2px;
+	box-sizing: border-box;
+	border-radius: 6px;
+}
+
+.section-title {
+	font-size: 11px;
+	font-weight: 600;
+	letter-spacing: 0.02em;
+	color: var(--vscode-descriptionForeground);
+	opacity: 0.85;
+}
+
+.header-controls {
+	display: inline-flex;
+	align-items: center;
+	gap: 3px;
+}
+
+.sort-trigger {
+	display: inline-flex;
+	align-items: center;
+	gap: 3px;
+	height: 20px;
+	padding: 0 5px;
+	border: none;
+	border-radius: 4px;
+	background: transparent;
+	color: var(--vscode-descriptionForeground);
+	font: inherit;
+	font-size: 11px;
+	cursor: pointer;
+	opacity: 0.82;
+	transition: opacity 100ms ease, background-color 100ms ease, color 100ms ease;
+}
+
+.sort-trigger svg {
+	width: 12px;
+	height: 12px;
+}
+
+.sort-trigger:hover,
+.sort-trigger:focus-visible {
+	background: var(--vscode-list-hoverBackground);
+	color: var(--vscode-foreground);
+	opacity: 1;
+	outline: none;
+}
+
+.header-action {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 20px;
+	height: 20px;
+	padding: 0;
+	border: none;
+	border-radius: 4px;
+	background: transparent;
+	color: var(--vscode-descriptionForeground);
+	cursor: pointer;
+	opacity: 0.72;
+	transition: opacity 100ms ease, background-color 100ms ease;
+}
+
+.section-header:hover .header-action,
+.header-action:focus-visible {
+	opacity: 1;
+}
+
+.header-action:hover {
+	background: var(--vscode-list-hoverBackground);
+	color: var(--vscode-foreground);
+}
+
+/* Multi-selection bar */
+.selection-bar {
+	flex: none;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 6px;
+	margin: 2px 8px 4px;
+	padding: 3px 8px;
+	border-radius: 6px;
+	background: var(--vscode-list-inactiveSelectionBackground);
+	color: var(--vscode-list-inactiveSelectionForeground, var(--vscode-foreground));
+	font-size: 11.5px;
+}
+
+.selection-bar[hidden] {
+	display: none;
+}
+
+.selection-count {
+	font-weight: 500;
+}
+
+.selection-actions {
+	display: inline-flex;
+	align-items: center;
+	gap: 2px;
+}
+
+.section-body {
+	flex: 1;
+	min-height: 0;
+	overflow-y: auto;
+	overflow-x: hidden;
+	padding: 2px 0 6px;
+}
+
+.section-empty {
+	margin: 4px 14px;
+	font-size: 12px;
+	color: var(--vscode-descriptionForeground);
+	opacity: 0.72;
+}
+
+/* Horizontal resize sash */
+.splitter {
+	flex: none;
+	position: relative;
+	height: 9px;
+	cursor: row-resize;
+	display: flex;
+	align-items: center;
+}
+
+.splitter::before {
+	content: '';
+	display: block;
+	width: 100%;
+	height: 1px;
+	background: var(--vscode-sideBarSectionHeader-border, var(--vscode-widget-border, rgba(128, 128, 128, 0.2)));
+	transition: height 100ms ease, background-color 100ms ease;
+}
+
+.splitter:hover::before,
+.splitter.dragging::before,
+.splitter:focus-visible::before {
+	height: 2px;
+	background: var(--vscode-sash-hoverBorder, var(--vscode-focusBorder));
+}
+
+.splitter:focus-visible {
+	outline: none;
+}
+
+/* Minimal monochrome duotone SVG icons */
+svg.icon {
+	width: 15px;
+	height: 15px;
+	flex: none;
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 1.35;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+}
+
+svg.icon .icon-fill {
+	fill: currentColor;
+	fill-opacity: 0.08;
+	stroke: none;
+}
+
+svg.icon .icon-detail {
+	opacity: 0.58;
+	stroke-width: 1.2;
+}
+
+svg.icon .icon-solid {
+	fill: currentColor;
+}
+
+svg.icon .icon-dot {
+	fill: currentColor;
+	stroke: none;
+}
+
+svg.icon .icon-ribbon {
+	fill: currentColor;
+	fill-opacity: 0.24;
+	stroke: currentColor;
+	stroke-width: 1.05;
+}
+
+.icon-note,
+.icon-textNote {
+	width: 16px;
+	height: 16px;
+}
+
+.icon-closed,
+.icon-open,
+.icon-spacer {
+	width: 12px;
+	height: 12px;
+}
+
+/* Notion-style note rows */
+.row {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	min-height: 28px;
+	margin: 1px 6px;
+	padding: 0 6px;
+	border-radius: 6px;
+	box-sizing: border-box;
+	cursor: pointer;
+	transition: background-color 80ms ease;
+}
+
+.favorite-row {
+	padding-inline-start: 10px;
+}
+
+.row .icon-note,
+.row .icon-textNote {
+	opacity: 0.78;
+	transition: opacity 100ms ease;
+}
+
+.row:hover .icon-note,
+.row.active .icon-note,
+.row:hover .icon-textNote,
+.row.active .icon-textNote {
+	opacity: 1;
+}
+
+.format-badge {
+	flex: none;
+	padding: 1px 4px;
+	border-radius: 4px;
+	font-size: 9.5px;
+	font-weight: 600;
+	letter-spacing: 0.03em;
+	line-height: 1.3;
+	color: var(--vscode-descriptionForeground);
+	background: var(--vscode-badge-background, rgba(128, 128, 128, 0.16));
+	opacity: 0.82;
+}
+
+.row[aria-selected='true']:focus .format-badge {
+	color: inherit;
+	background: rgba(255, 255, 255, 0.18);
+	opacity: 1;
+}
+
+.chevron-hit {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 16px;
+	height: 16px;
+	flex: none;
+	border-radius: 4px;
+	opacity: 0.65;
+}
+
+.chevron-hit.has-children:hover {
+	background: var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, 0.18));
+	opacity: 1;
+}
+
+.name {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+	line-height: 20px;
+}
+
+.row:hover {
+	background: var(--vscode-list-hoverBackground);
+}
+
+.row.active {
+	background: var(--vscode-list-inactiveSelectionBackground);
+	color: var(--vscode-list-inactiveSelectionForeground, var(--vscode-foreground));
+	font-weight: 500;
+}
+
+.row[aria-selected='true'] {
+	background: var(--vscode-list-inactiveSelectionBackground);
+	color: var(--vscode-list-inactiveSelectionForeground, var(--vscode-foreground));
+}
+
+.row[aria-selected='true']:focus {
+	background: var(--vscode-list-activeSelectionBackground);
+	color: var(--vscode-list-activeSelectionForeground);
+}
+
+.row:focus-visible {
+	outline: 1px solid var(--vscode-focusBorder);
+	outline-offset: -1px;
+}
+
+.row.cut .name {
+	opacity: 0.5;
+}
+
+.row.drop,
+.drop-root-zone.drop {
+	background: var(--vscode-list-dropBackground);
+	outline: 1px solid var(--vscode-focusBorder);
+	outline-offset: -1px;
+}
+
+/* Inline row hover actions (★ favorite + ⋮ more) */
+.row-actions {
+	display: inline-flex;
+	align-items: center;
+	gap: 2px;
+	flex: none;
+}
+
+.row-action {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 20px;
+	height: 20px;
+	padding: 0;
+	border: none;
+	border-radius: 4px;
+	background: transparent;
+	color: var(--vscode-sideBar-foreground, var(--vscode-foreground));
+	opacity: 0;
+	cursor: pointer;
+	transition: opacity 90ms ease, background-color 90ms ease;
+}
+
+.row:hover .row-action,
+.row:focus-within .row-action,
+.row[aria-selected='true'] .row-action {
+	opacity: 0.72;
+}
+
+.row-action svg {
+	width: 13.5px;
+	height: 13.5px;
+}
+
+.row-action:hover,
+.row:hover .row-action:hover,
+.row:focus-within .row-action:hover,
+.row[aria-selected='true'] .row-action:hover {
+	background: var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, 0.2));
+	opacity: 1;
+}
+
+.row-action.pinned {
+	opacity: 0.85;
+}
+
+.row[aria-selected='true']:focus .row-action {
+	color: inherit;
+}
+
+.row-action.danger:hover {
+	color: var(--vscode-errorForeground, #f14c4c);
+	background: rgba(241, 76, 76, 0.14);
+}
+
+/* Floating popover menu (⋮ row actions & sort dropdown) */
+.popover-menu {
+	position: fixed;
+	z-index: 1000;
+	min-width: 168px;
+	max-width: 240px;
+	padding: 4px;
+	border-radius: 7px;
+	background: var(--vscode-menu-background, var(--vscode-dropdown-background));
+	color: var(--vscode-menu-foreground, var(--vscode-foreground));
+	border: 1px solid var(--vscode-menu-border, var(--vscode-widget-border, rgba(128, 128, 128, 0.25)));
+	box-shadow: 0 6px 20px rgba(0, 0, 0, 0.26);
+	box-sizing: border-box;
+}
+
+.popover-item {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	width: 100%;
+	min-height: 26px;
+	padding: 3px 8px;
+	border: none;
+	border-radius: 4px;
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	font-size: 12.5px;
+	text-align: left;
+	cursor: pointer;
+	box-sizing: border-box;
+}
+
+.popover-item svg {
+	width: 13.5px;
+	height: 13.5px;
+	opacity: 0.78;
+}
+
+.popover-item:hover,
+.popover-item:focus-visible {
+	background: var(--vscode-menu-selectionBackground, var(--vscode-list-activeSelectionBackground));
+	color: var(--vscode-menu-selectionForeground, var(--vscode-list-activeSelectionForeground));
+	outline: none;
+}
+
+.popover-item:hover svg,
+.popover-item:focus-visible svg {
+	opacity: 1;
+}
+
+.popover-item.danger {
+	color: var(--vscode-errorForeground, #f14c4c);
+}
+
+.popover-item.danger:hover,
+.popover-item.danger:focus-visible {
+	background: rgba(241, 76, 76, 0.16);
+	color: var(--vscode-errorForeground, #f14c4c);
+}
+
+.popover-label {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.popover-shortcut {
+	flex: none;
+	font-size: 10.5px;
+	opacity: 0.65;
+}
+
+.popover-check {
+	flex: none;
+	width: 13px;
+	height: 13px;
+}
+
+.popover-divider {
+	height: 1px;
+	margin: 4px 4px;
+	background: var(--vscode-menu-separatorBackground, var(--vscode-widget-border, rgba(128, 128, 128, 0.22)));
+}
+
+/* Inline create / rename form */
+.row.editing {
+	cursor: default;
+	padding-block: 2px;
+}
+
+.row.editing input {
+	box-sizing: border-box;
+	flex: 1;
+	min-width: 0;
+	height: 24px;
+	padding: 0 6px;
+	font: inherit;
+	color: var(--vscode-input-foreground);
+	background: var(--vscode-input-background);
+	border: 1px solid var(--vscode-focusBorder);
+	border-radius: 4px;
+	outline: none;
+}
+
+.row.editing input[aria-invalid='true'] {
+	border-color: var(--vscode-inputValidation-errorBorder);
+}
+
+.edit-icon {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex: none;
+}
+
+.format-toggle {
+	flex: none;
+	height: 22px;
+	min-width: 32px;
+	padding: 0 5px;
+	border: 1px solid var(--vscode-widget-border, rgba(128, 128, 128, 0.3));
+	border-radius: 4px;
+	background: var(--vscode-badge-background, rgba(128, 128, 128, 0.16));
+	color: var(--vscode-foreground);
+	font: inherit;
+	font-size: 10px;
+	font-weight: 600;
+	letter-spacing: 0.03em;
+	cursor: pointer;
+}
+
+.format-toggle:hover {
+	border-color: var(--vscode-focusBorder);
+}
+
+.format-toggle.is-text {
+	background: var(--vscode-button-secondaryBackground, rgba(128, 128, 128, 0.25));
+}
+
+.edit-error,
+.status-error {
+	margin: 4px 12px;
+	font-size: 12px;
+	color: var(--vscode-errorForeground);
+}
+
+/* Onboarding state (when no folder selected yet) */
+.onboarding {
+	padding: 16px 14px;
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+}
+
+.onboarding p {
+	margin: 0;
+	color: var(--vscode-descriptionForeground);
+	line-height: 1.5;
+}
+
+.primary-btn {
+	align-self: flex-start;
+	padding: 6px 12px;
+	font: inherit;
+	color: var(--vscode-button-foreground);
+	background: var(--vscode-button-background);
+	border: 1px solid transparent;
+	border-radius: 5px;
+	cursor: pointer;
+}
+
+.primary-btn:hover {
+	background: var(--vscode-button-hoverBackground);
+}
+
+.primary-btn:focus-visible {
+	outline: 1px solid var(--vscode-focusBorder);
+	outline-offset: 2px;
+}

@@ -1,0 +1,94 @@
+diff --git a/src/vs/platform/workspaces/electron-main/workspacesHistoryMainService.ts b/src/vs/platform/workspaces/electron-main/workspacesHistoryMainService.ts
+index 70356b907ff0..cf61c7982002 100644
+--- a/src/vs/platform/workspaces/electron-main/workspacesHistoryMainService.ts
++++ b/src/vs/platform/workspaces/electron-main/workspacesHistoryMainService.ts
+@@ -40,6 +40,7 @@ export interface IWorkspacesHistoryMainService {
+ 	getRecentlyOpened(): Promise<IRecentlyOpened>;
+ 	removeRecentlyOpened(paths: URI[]): Promise<void>;
+ 	clearRecentlyOpened(options?: { confirm?: boolean }): Promise<void>;
++	setWindowsJumpListTasksProvider?(provider: (() => JumpListItem[]) | undefined): void;
+ }
+ 
+ export class WorkspacesHistoryMainService extends Disposable implements IWorkspacesHistoryMainService {
+@@ -351,14 +352,23 @@ export class WorkspacesHistoryMainService extends Disposable implements IWorkspa
+ 	];
+ 
+ 	private readonly macOSRecentDocumentsUpdater = this._register(new ThrottledDelayer<void>(800));
++	private windowsJumpListTasksProvider: (() => JumpListItem[]) | undefined;
++
++	setWindowsJumpListTasksProvider(provider: (() => JumpListItem[]) | undefined): void {
++		this.windowsJumpListTasksProvider = provider;
++	}
+ 
+ 	private async handleWindowsJumpList(): Promise<void> {
+ 		if (!isWindows) {
+ 			return; // only on windows
+ 		}
+ 
+-		// Skip in portable mode to avoid leaving traces on the machine
++		// Skip in portable mode to avoid leaving traces on the machine, unless a custom
++		// tasks provider is registered (in which case only static Tasks are updated).
+ 		if (this.environmentMainService.isPortable) {
++			if (this.windowsJumpListTasksProvider) {
++				await this.updateWindowsJumpList();
++			}
+ 			return;
+ 		}
+ 
+@@ -374,23 +384,26 @@ export class WorkspacesHistoryMainService extends Disposable implements IWorkspa
+ 		const jumpList: JumpListCategory[] = [];
+ 
+ 		// Tasks
+-		jumpList.push({
+-			type: 'tasks',
+-			items: [
+-				{
+-					type: 'task',
+-					title: localize('newWindow', "New Window"),
+-					description: localize('newWindowDesc', "Opens a new window"),
+-					program: process.execPath,
+-					args: '-n', // force new window
+-					iconPath: process.execPath,
+-					iconIndex: 0
+-				}
+-			]
+-		});
++		const tasks = this.windowsJumpListTasksProvider?.() ?? [
++			{
++				type: 'task',
++				title: localize('newWindow', "New Window"),
++				description: localize('newWindowDesc', "Opens a new window"),
++				program: process.execPath,
++				args: '-n', // force new window
++				iconPath: process.execPath,
++				iconIndex: 0
++			}
++		];
++		if (tasks.length > 0) {
++			jumpList.push({
++				type: 'tasks',
++				items: tasks
++			});
++		}
+ 
+ 		// Recent Workspaces
+-		if ((await this.getRecentlyOpened()).workspaces.length > 0) {
++		if (!this.environmentMainService.isPortable && (await this.getRecentlyOpened()).workspaces.length > 0) {
+ 
+ 			// The user might have meanwhile removed items from the jump list and we have to respect that
+ 			// so we need to update our list of recent paths with the choice of the user to not add them again
+@@ -444,9 +457,11 @@ export class WorkspacesHistoryMainService extends Disposable implements IWorkspa
+ 		}
+ 
+ 		// Recent
+-		jumpList.push({
+-			type: 'recent' // this enables to show files in the "recent" category
+-		});
++		if (!this.environmentMainService.isPortable) {
++			jumpList.push({
++				type: 'recent' // this enables to show files in the "recent" category
++			});
++		}
+ 
+ 		try {
+ 			const res = app.setJumpList(jumpList);

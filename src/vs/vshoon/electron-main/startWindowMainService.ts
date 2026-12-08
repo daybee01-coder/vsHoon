@@ -10,13 +10,13 @@ import { isMacintosh, isWindows } from '../../base/common/platform.js';
 import { URI } from '../../base/common/uri.js';
 import { validatedIpcMain } from '../../base/parts/ipc/electron-main/ipcMain.js';
 import { getNLSLanguage, getNLSMessages } from '../../nls.js';
+import { IConfigurationService } from '../../platform/configuration/common/configuration.js';
 import { IDialogMainService } from '../../platform/dialogs/electron-main/dialogMainService.js';
 import { IEnvironmentMainService } from '../../platform/environment/electron-main/environmentMainService.js';
 import { createDecorator } from '../../platform/instantiation/common/instantiation.js';
 import { ILifecycleMainService } from '../../platform/lifecycle/electron-main/lifecycleMainService.js';
 import { ILogService } from '../../platform/log/common/log.js';
 import { IStateService } from '../../platform/state/node/state.js';
-import { ThemeTypeSelector } from '../../platform/theme/common/theme.js';
 import { IThemeMainService } from '../../platform/theme/electron-main/themeMainService.js';
 import { IWindowOpenable } from '../../platform/window/common/window.js';
 import { ICodeWindow } from '../../platform/window/electron-main/window.js';
@@ -24,10 +24,73 @@ import { IWindowsMainService, OpenContext } from '../../platform/windows/electro
 import { isRecentFolder } from '../../platform/workspaces/common/workspaces.js';
 import { IWorkspacesHistoryMainService } from '../../platform/workspaces/electron-main/workspacesHistoryMainService.js';
 import { IVShoonRecentProject, IVShoonRecentProjectInput, prunePinnedProjects, toggleVShoonPinnedProject, toVShoonRecentProjects } from '../common/recentProjects.js';
+import { buildVShoonStartWindowThemeCss, getDefaultStartWindowBackground, getDefaultStartWindowForeground, IVShoonStartWindowTheme, resolveVShoonStartWindowTheme, sanitizeVShoonStartWindowTheme, toOpaqueHexColor } from '../common/startWindowTheme.js';
 
 const START_WINDOW_CHANNEL = 'vscode:vshoonStartWindow';
 const PINNED_PROJECTS_KEY = 'vshoon.startWindow.pinnedProjects';
 const DISPLAY_KEY = 'vshoon.startWindow.display';
+const THEME_KEY = 'vshoon.startWindow.theme';
+const WORKBENCH_THEME_STORAGE_KEY = 'theme';
+const LIVE_THEME_CAPTURE_TIMEOUT_MS = 400;
+
+const CAPTURE_WORKBENCH_THEME_SCRIPT = `(() => {
+	const root = document.documentElement;
+	const workbench = document.querySelector('.monaco-workbench');
+	const classSource = workbench || document.body;
+	if (!classSource) {
+		return undefined;
+	}
+	const classes = classSource.classList;
+	let baseTheme;
+	if (classes.contains('hc-light')) {
+		baseTheme = 'hc-light';
+	} else if (classes.contains('hc-black')) {
+		baseTheme = 'hc-black';
+	} else if (classes.contains('vs-dark')) {
+		baseTheme = 'vs-dark';
+	} else if (classes.contains('vs')) {
+		baseTheme = 'vs';
+	}
+	if (!baseTheme) {
+		return undefined;
+	}
+	const rootStyle = getComputedStyle(root);
+	const bodyStyle = getComputedStyle(document.body);
+	const readVar = name => {
+		const v = (rootStyle.getPropertyValue(name) || bodyStyle.getPropertyValue(name) || '').trim();
+		return v || undefined;
+	};
+	const background = readVar('--vscode-editor-background') || readVar('--vscode-sideBar-background');
+	const foreground = readVar('--vscode-foreground');
+	if (!background || !foreground) {
+		return undefined;
+	}
+	return {
+		baseTheme,
+		background,
+		foreground,
+		colors: {
+			titleBarBackground: readVar('--vscode-titleBar-activeBackground') || background,
+			titleBarForeground: readVar('--vscode-titleBar-activeForeground') || foreground,
+			titleBarBorder: readVar('--vscode-titleBar-border'),
+			descriptionForeground: readVar('--vscode-descriptionForeground'),
+			iconForeground: readVar('--vscode-icon-foreground'),
+			focusBorder: readVar('--vscode-focusBorder'),
+			listHoverBackground: readVar('--vscode-list-hoverBackground'),
+			listActiveSelectionBackground: readVar('--vscode-list-activeSelectionBackground'),
+			listActiveSelectionForeground: readVar('--vscode-list-activeSelectionForeground'),
+			buttonBackground: readVar('--vscode-button-background'),
+			buttonForeground: readVar('--vscode-button-foreground'),
+			buttonBorder: readVar('--vscode-button-border'),
+			buttonHoverBackground: readVar('--vscode-button-hoverBackground'),
+			buttonSecondaryBackground: readVar('--vscode-button-secondaryBackground'),
+			buttonSecondaryForeground: readVar('--vscode-button-secondaryForeground'),
+			buttonSecondaryHoverBackground: readVar('--vscode-button-secondaryHoverBackground'),
+			scrollbarSliderBackground: readVar('--vscode-scrollbarSlider-background'),
+			scrollbarSliderHoverBackground: readVar('--vscode-scrollbarSlider-hoverBackground')
+		}
+	};
+})()`;
 
 interface IVShoonStartWindowOptions {
 	readonly quitWhenClosed?: boolean;
@@ -59,13 +122,7 @@ export interface IVShoonStartWindowNls {
 	readonly language: string | undefined;
 }
 
-/** The persisted Workbench colors needed to avoid a visually separate launcher theme. */
-export interface IVShoonStartWindowTheme {
-	readonly baseTheme: ThemeTypeSelector;
-	readonly background: string;
-	readonly foreground: string;
-	readonly customTitleBar: boolean;
-}
+export type { IVShoonStartWindowTheme };
 
 export const IVShoonStartWindowMainService = createDecorator<IVShoonStartWindowMainService>('vshoonStartWindowMainService');
 
@@ -105,6 +162,9 @@ export class VShoonStartWindowMainService extends Disposable implements IVShoonS
 	private state: 'closed' | 'showing' | 'released' = 'closed';
 	private releaseHandle: Timeout | undefined;
 	private quitWhenClosed = true;
+	private currentTheme: IVShoonStartWindowTheme | undefined;
+	private insertedThemeCssKey: string | undefined;
+	private sourceProfileName: string | undefined;
 
 	/** The model the renderer currently shows, and the only ids an action may name. */
 	private projects: readonly IVShoonRecentProject[] = [];
@@ -117,6 +177,7 @@ export class VShoonStartWindowMainService extends Disposable implements IVShoonS
 		@IDialogMainService private readonly dialogMainService: IDialogMainService,
 		@IStateService private readonly stateService: IStateService,
 		@IThemeMainService private readonly themeMainService: IThemeMainService,
+		@IConfigurationService private readonly configurationService: IConfigurationService,
 		@ILifecycleMainService private readonly lifecycleMainService: ILifecycleMainService
 	) {
 		super();
@@ -127,8 +188,11 @@ export class VShoonStartWindowMainService extends Disposable implements IVShoonS
 	}
 
 	async show(options?: IVShoonStartWindowOptions): Promise<boolean> {
+		const source = this.resolveSourceWindow(options?.sourceWindowId);
 		if (this.state !== 'closed') {
 			if (this.state === 'showing') {
+				const refreshed = await this.resolveTheme(source);
+				await this.applyThemeToOpenWindow(refreshed);
 				this.focus();
 
 				return true;
@@ -139,8 +203,14 @@ export class VShoonStartWindowMainService extends Disposable implements IVShoonS
 
 		this.state = 'showing';
 		this.quitWhenClosed = options?.quitWhenClosed !== false;
-		const theme = this.getTheme();
-		const source = (options?.sourceWindowId === undefined ? undefined : this.windowsMainService.getWindowById(options.sourceWindowId)) ?? this.windowsMainService.getLastActiveWindow();
+		this.sourceProfileName = source?.profile && !source.profile.isDefault ? source.profile.name : undefined;
+		const theme = this.currentTheme = await this.resolveTheme(source);
+		const defaultBg = getDefaultStartWindowBackground(theme.baseTheme);
+		const defaultFg = getDefaultStartWindowForeground(theme.baseTheme);
+		const windowBg = toOpaqueHexColor(theme.background, defaultBg);
+		const titleBarBg = toOpaqueHexColor(theme.colors?.titleBarBackground ?? theme.background, windowBg);
+		const titleBarFg = toOpaqueHexColor(theme.colors?.titleBarForeground ?? theme.foreground, defaultFg);
+
 		const previousDisplayId = this.stateService.getItem<number>(DISPLAY_KEY);
 		const display = source?.win && !source.win.isDestroyed()
 			? screen.getDisplayMatching(source.getBounds())
@@ -159,12 +229,12 @@ export class VShoonStartWindowMainService extends Disposable implements IVShoonS
 			minHeight: Math.min(400, height),
 			show: false,
 			autoHideMenuBar: true,
-			backgroundColor: theme.background,
+			backgroundColor: windowBg,
 			...(isWindows ? {
 				titleBarStyle: 'hidden',
 				titleBarOverlay: {
-					color: theme.background,
-					symbolColor: theme.foreground,
+					color: titleBarBg,
+					symbolColor: titleBarFg,
 					height: 35
 				}
 			} satisfies Pick<Electron.BrowserWindowConstructorOptions, 'titleBarStyle' | 'titleBarOverlay'> : {}),
@@ -179,6 +249,7 @@ export class VShoonStartWindowMainService extends Disposable implements IVShoonS
 
 		this.windowDisposables.add(toDisposable(() => {
 			this.window = undefined;
+			this.insertedThemeCssKey = undefined;
 			if (!window.isDestroyed()) {
 				window.destroy();
 			}
@@ -186,6 +257,13 @@ export class VShoonStartWindowMainService extends Disposable implements IVShoonS
 
 		window.setMenuBarVisibility(false);
 		window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+		window.webContents.once('dom-ready', () => {
+			if (!window.isDestroyed() && this.currentTheme) {
+				void window.webContents.insertCSS(buildVShoonStartWindowThemeCss(this.currentTheme)).then(key => {
+					this.insertedThemeCssKey = key;
+				}).catch(() => undefined);
+			}
+		});
 
 		const onRequest = async (event: IpcMainInvokeEvent, request: unknown): Promise<IVShoonStartWindowResponse> => {
 			if (event.sender.id !== window.webContents.id) {
@@ -257,7 +335,7 @@ export class VShoonStartWindowMainService extends Disposable implements IVShoonS
 			case 'configuration':
 				return {
 					nls: { messages: getNLSMessages(), language: getNLSLanguage() },
-					theme: this.getTheme()
+					theme: this.currentTheme ?? this.getFallbackTheme()
 				};
 
 			case 'projects':
@@ -282,7 +360,7 @@ export class VShoonStartWindowMainService extends Disposable implements IVShoonS
 				return this.openWindow(() => this.windowsMainService.openEmptyWindow({
 					context: OpenContext.DESKTOP,
 					vshoonDisplayId: this.getDisplayId()
-				}));
+				}, this.sourceProfileName ? { forceProfile: this.sourceProfileName } : undefined));
 
 			case 'quit':
 				this.window?.close(); // `onClosed` ends the session
@@ -291,35 +369,100 @@ export class VShoonStartWindowMainService extends Disposable implements IVShoonS
 		}
 	}
 
-	private getTheme(): IVShoonStartWindowTheme {
-		const colorScheme = this.themeMainService.getColorScheme();
-		const splash = this.themeMainService.getWindowSplash(undefined);
-		let baseTheme = splash?.baseTheme ?? ThemeTypeSelector.VS_DARK;
-
-		if (colorScheme.highContrast) {
-			baseTheme = colorScheme.dark ? ThemeTypeSelector.HC_BLACK : ThemeTypeSelector.HC_LIGHT;
-		} else if (this.themeMainService.isAutoDetectColorScheme()) {
-			baseTheme = colorScheme.dark ? ThemeTypeSelector.VS_DARK : ThemeTypeSelector.VS;
+	private resolveSourceWindow(sourceWindowId?: number): ICodeWindow | undefined {
+		if (sourceWindowId !== undefined) {
+			const explicit = this.windowsMainService.getWindowById(sourceWindowId);
+			if (explicit?.win && !explicit.win.isDestroyed()) {
+				return explicit;
+			}
 		}
-
-		return {
-			baseTheme,
-			background: this.themeMainService.getBackgroundColor(),
-			foreground: splash?.baseTheme === baseTheme && splash.colorInfo.foreground
-				? splash.colorInfo.foreground
-				: this.getDefaultForeground(baseTheme),
-			customTitleBar: isWindows
-		};
+		const lastActive = this.windowsMainService.getLastActiveWindow();
+		if (lastActive?.win && !lastActive.win.isDestroyed()) {
+			return lastActive;
+		}
+		return this.windowsMainService.getWindows().find(candidate => candidate.win && !candidate.win.isDestroyed());
 	}
 
-	private getDefaultForeground(baseTheme: ThemeTypeSelector): string {
-		switch (baseTheme) {
-			case ThemeTypeSelector.VS:
-				return '#3B3B3B';
-			case ThemeTypeSelector.HC_LIGHT:
-				return '#292929';
-			default:
-				return '#CCCCCC';
+	private async resolveTheme(source?: ICodeWindow): Promise<IVShoonStartWindowTheme> {
+		const liveTheme = await this.captureLiveWorkbenchTheme(source);
+		if (liveTheme) {
+			this.stateService.setItem(THEME_KEY, liveTheme);
+		}
+		return this.getFallbackTheme(liveTheme);
+	}
+
+	private getFallbackTheme(liveTheme?: IVShoonStartWindowTheme): IVShoonStartWindowTheme {
+		return resolveVShoonStartWindowTheme({
+			liveTheme,
+			storedTheme: this.stateService.getItem<unknown>(THEME_KEY),
+			splash: this.themeMainService.getWindowSplash(undefined),
+			storedBaseTheme: this.stateService.getItem<unknown>(WORKBENCH_THEME_STORAGE_KEY),
+			configuredColorTheme: this.configurationService.getValue<unknown>('workbench.colorTheme'),
+			backgroundColor: this.themeMainService.getBackgroundColor(),
+			colorScheme: this.themeMainService.getColorScheme(),
+			autoDetectColorScheme: this.themeMainService.isAutoDetectColorScheme(),
+			autoDetectHighContrast: this.configurationService.getValue<boolean>('window.autoDetectHighContrast') !== false,
+			customTitleBar: isWindows
+		});
+	}
+
+	private async captureLiveWorkbenchTheme(source?: ICodeWindow): Promise<IVShoonStartWindowTheme | undefined> {
+		const target = source ?? this.resolveSourceWindow();
+		const contents = target?.win && !target.win.isDestroyed() ? target.win.webContents : undefined;
+		if (!contents || contents.isDestroyed()) {
+			return undefined;
+		}
+
+		let timer: Timeout | undefined;
+		try {
+			const raw = await Promise.race([
+				contents.executeJavaScript(CAPTURE_WORKBENCH_THEME_SCRIPT, true),
+				new Promise<undefined>(resolve => {
+					timer = setTimeout(() => resolve(undefined), LIVE_THEME_CAPTURE_TIMEOUT_MS);
+				})
+			]);
+			return sanitizeVShoonStartWindowTheme(raw, isWindows);
+		} catch (error) {
+			this.logService.trace('vshoon#startWindow: unable to capture live Workbench theme', error);
+			return undefined;
+		} finally {
+			if (timer) {
+				clearTimeout(timer);
+			}
+		}
+	}
+
+	private async applyThemeToOpenWindow(theme: IVShoonStartWindowTheme): Promise<void> {
+		this.currentTheme = theme;
+		const window = this.window;
+		if (!window || window.isDestroyed()) {
+			return;
+		}
+
+		const defaultBg = getDefaultStartWindowBackground(theme.baseTheme);
+		const defaultFg = getDefaultStartWindowForeground(theme.baseTheme);
+		const windowBg = toOpaqueHexColor(theme.background, defaultBg);
+		const titleBarBg = toOpaqueHexColor(theme.colors?.titleBarBackground ?? theme.background, windowBg);
+		const titleBarFg = toOpaqueHexColor(theme.colors?.titleBarForeground ?? theme.foreground, defaultFg);
+
+		window.setBackgroundColor(windowBg);
+		if (isWindows) {
+			try {
+				window.setTitleBarOverlay({ color: titleBarBg, symbolColor: titleBarFg, height: 35 });
+			} catch {
+				// Ignore if titleBarOverlay is unavailable on this window state.
+			}
+		}
+
+		const previousKey = this.insertedThemeCssKey;
+		try {
+			this.insertedThemeCssKey = await window.webContents.insertCSS(buildVShoonStartWindowThemeCss(theme));
+			if (previousKey) {
+				await window.webContents.removeInsertedCSS(previousKey).catch(() => undefined);
+			}
+			await window.webContents.executeJavaScript(`document.documentElement.dataset.vscodeTheme = ${JSON.stringify(theme.baseTheme)};`).catch(() => undefined);
+		} catch {
+			// Renderer may still be loading or closing.
 		}
 	}
 

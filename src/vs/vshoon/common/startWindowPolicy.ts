@@ -61,6 +61,10 @@ export type VShoonNewWindowDecision =
 	| { readonly show: true }
 	| { readonly show: false; readonly reason: 'disabled' | 'notRequested' };
 
+export type VShoonStartWindowRequestDecision =
+	| { readonly show: true }
+	| { readonly show: false; readonly reason: 'disabled' | 'notRequested' | VShoonStartWindowBypassReason };
+
 /**
  * Finds the first condition that forces a launch request onto the upstream path.
  * The order is part of the contract so that logs and tests stay stable.
@@ -155,4 +159,19 @@ export function evaluateVShoonNewWindow(requested: boolean, enabled: boolean): V
 	}
 
 	return requested ? { show: true } : { show: false, reason: 'notRequested' };
+}
+
+/** Evaluates an explicit `--start-window` request, such as from the Windows taskbar jump list. */
+export function evaluateVShoonStartWindowRequest(requested: boolean, enabled: boolean, request: IVShoonLaunchRequest): VShoonStartWindowRequestDecision {
+	if (!requested) {
+		return { show: false, reason: 'notRequested' };
+	}
+
+	if (!enabled) {
+		return { show: false, reason: 'disabled' };
+	}
+
+	const reason = findBypassReason(request);
+
+	return reason ? { show: false, reason } : { show: true };
 }

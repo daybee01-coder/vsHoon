@@ -50,6 +50,7 @@
 :root[data-vscode-theme='vs'],
 :root[data-vscode-theme='hc-light'] {
 	color-scheme: light;
+	--vscode-editor-background: #ffffff;
 	--vscode-foreground: #3b3b3b;
 	--vscode-descriptionForeground: #3b3b3b;
 	--vscode-icon-foreground: #3b3b3b;
@@ -139,6 +140,8 @@ body.custom-titlebar {
 	align-items: center;
 	gap: 8px;
 	padding: 0 138px 0 12px;
+	background: var(--vscode-titleBar-activeBackground, var(--vscode-editor-background));
+	color: var(--vscode-titleBar-activeForeground, var(--vscode-foreground));
 	font-size: var(--vscode-fontSize-label1, 12px);
 	user-select: none;
 }

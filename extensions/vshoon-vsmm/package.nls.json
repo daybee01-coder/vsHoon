@@ -1,0 +1,23 @@
+{
+	"description": "Write and organize local hierarchical notes with BlockNote.",
+	"editor.title": "VSMM BlockNote Editor",
+	"view.notes": "Notes",
+	"command.chooseFolder": "Choose Notes Folder",
+	"command.newNote": "New Note",
+	"command.newTextNote": "New Text Note (.txt)",
+	"command.newChildNote": "New Sub-note",
+	"command.newChildTextNote": "New Text Sub-note (.txt)",
+	"command.openConverter": "Template Converter",
+	"command.search": "Find Note by Name",
+	"command.refresh": "Refresh Notes",
+	"command.pinFavorite": "Pin to Favorites",
+	"command.unpinFavorite": "Unpin from Favorites",
+	"command.copyNoteLink": "Copy Note Link",
+	"command.insertNoteLink": "Insert Note Hyperlink",
+	"command.rename": "Rename",
+	"command.convertToText": "Convert to Text Note (.txt)",
+	"command.convertToMarkdown": "Convert to Markdown Note (.md)",
+	"command.duplicate": "Duplicate",
+	"command.trash": "Move Note to Trash",
+	"command.copyMarkdown": "Copy as Markdown"
+}

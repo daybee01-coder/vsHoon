@@ -96,7 +96,9 @@ export function mirrorOverlay({
 
 /** Extension compilation writes beside the mirrored sources. Keep that output across mirrors. */
 function isGeneratedExtensionOutput(entry, relativePath) {
-	return entry.startsWith('extensions/') && relativePath.split(sep)[0] === 'out';
+	const root = relativePath.split(sep)[0];
+	return (entry.startsWith('extensions/') && root === 'out')
+		|| (entry === 'extensions/vshoon-vsmm' && root === 'media');
 }
 
 export function watchOverlay() {

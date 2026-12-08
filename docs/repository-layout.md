@@ -74,8 +74,9 @@ prints the paths it clobbered.
 
 Bundled extensions are compiled in place under `.core/extensions/vshoon-*/out`. Those generated
 `out` directories are deliberately preserved when the source overlay is mirrored, so a packaging
-command issued after `npm run build` cannot discard the extension entry points. Other files that
-exist only in an overlay destination are still removed as stale copies.
+command issued after `npm run build` can use the extension entry points. The same mechanism preserves
+the generated VSMM webviews under `.core/extensions/vshoon-vsmm/media`. Source files that exist only
+in the overlay destination are removed as stale copies.
 
 The wrapper also sets `BUILD_SOURCEVERSION` to a deterministic SHA-1 of every overlay and patch
 declared by `vshoon.lock.json`, including uncommitted file contents. Upstream otherwise reads the

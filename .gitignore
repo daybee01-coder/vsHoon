@@ -11,6 +11,10 @@
 # Monaco distribution that VSearch's preview loads. Staged by `npm run sync:monaco`, never committed.
 /extensions/vshoon-vsearch/media/monaco/
 
+# Native Windows IME N-API addon. Compiled by `npm run build:win-ime`, never committed.
+/native/vshoon-win-ime/build/
+/src/vs/vshoon/electron-main/vshoon_win_ime.node
+
 node_modules/
 /out*/
 # Windows package output. Produced by `npm run core -- run gulp vscode-win32-x64`.

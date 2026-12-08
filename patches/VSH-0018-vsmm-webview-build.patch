@@ -1,0 +1,65 @@
+diff --git a/build/lib/extensions.ts b/build/lib/extensions.ts
+index 6a54fbe9d93c..a45c464340fe 100644
+--- a/build/lib/extensions.ts
++++ b/build/lib/extensions.ts
+@@ -480,15 +480,23 @@ export function packageCopilotExtensionStream(disableMangle: boolean): Stream {
+ 			.pipe(rename(p => p.dirname = `extensions/copilot/${p.dirname}`))
+ 	);
+ 
+-	const productionDependencies = getProductionDependencies('extensions/copilot');
+-	const dependenciesSrc = productionDependencies.map(d => path.relative(root, d)).map(d => [`${d}/**`, `!${d}/**/{test,tests}/**`]).flat();
+-
+-	return es.merge(
+-		localExtensionsStream,
+-		gulp.src(dependenciesSrc, { base: '.' })
+-			.pipe(util2.cleanNodeModules(path.join(root, 'build', '.moduleignore')))
+-			.pipe(util2.cleanNodeModules(path.join(root, 'build', `.moduleignore.${process.platform}`)))
+-	).pipe(util2.setExecutableBit(['**/*.sh']));
++	const dependencies = es.through();
++	// Copilot's esbuild postinstall recreates the SDK tree under node_modules.
++	localExtensionsStream.once('end', () => {
++		try {
++			const productionDependencies = getProductionDependencies('extensions/copilot');
++			const dependenciesSrc = productionDependencies.map(d => path.relative(root, d)).map(d => [`${d}/**`, `!${d}/**/{test,tests}/**`]).flat();
++			gulp.src(dependenciesSrc, { base: '.' })
++				// The extension loads this entry point. The app-level cleanup still strips it.
++				.pipe(util2.cleanNodeModules(path.join(root, 'build', '.moduleignore'), ['@github/copilot/sdk/index.js']))
++				.pipe(util2.cleanNodeModules(path.join(root, 'build', `.moduleignore.${process.platform}`)))
++				.pipe(dependencies);
++		} catch (error) {
++			dependencies.emit('error', error);
++		}
++	});
++
++	return es.merge(localExtensionsStream, dependencies).pipe(util2.setExecutableBit(['**/*.sh']));
+ }
+ 
+ export function packageMarketplaceExtensionsStream(forWeb: boolean): Stream {
+@@ -635,6 +643,7 @@ const esbuildMediaScripts: { script: string; tsconfig: string }[] = [
+ 	{ script: 'mermaid-markdown-features/esbuild.webview.mts', tsconfig: 'mermaid-markdown-features/preview-src/tsconfig.json' },
+ 	{ script: 'notebook-renderers/esbuild.notebook.mts', tsconfig: 'notebook-renderers/tsconfig.json' },
+ 	{ script: 'simple-browser/esbuild.webview.mts', tsconfig: 'simple-browser/preview-src/tsconfig.json' },
++	{ script: 'vshoon-vsmm/esbuild.webview.mts', tsconfig: 'vshoon-vsmm/webview/tsconfig.json' },
+ ];
+ 
+ export function buildExtensionMedia(isWatch: boolean, outputRoot?: string): Promise<void> {
+diff --git a/build/lib/util.ts b/build/lib/util.ts
+index 82135b31eadd..7246d7572298 100644
+--- a/build/lib/util.ts
++++ b/build/lib/util.ts
+@@ -169,13 +169,13 @@ export function skipDirectories(): NodeJS.ReadWriteStream {
+ 	});
+ }
+ 
+-export function cleanNodeModules(rulePath: string): NodeJS.ReadWriteStream {
++export function cleanNodeModules(rulePath: string, skippedExclusions: readonly string[] = []): NodeJS.ReadWriteStream {
+ 	const rules = fs.readFileSync(rulePath, 'utf8')
+ 		.split(/\r?\n/g)
+ 		.map(line => line.trim())
+ 		.filter(line => line && !/^#/.test(line));
+ 
+-	const excludes = rules.filter(line => !/^!/.test(line)).map(line => `!**/node_modules/${line}`);
++	const excludes = rules.filter(line => !/^!/.test(line) && !skippedExclusions.includes(line)).map(line => `!**/node_modules/${line}`);
+ 	const includes = rules.filter(line => /^!/.test(line)).map(line => `**/node_modules/${line.substr(1)}`);
+ 
+ 	const input = es.through();

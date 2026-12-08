@@ -1,0 +1,69 @@
+diff --git a/src/vs/workbench/browser/labels.ts b/src/vs/workbench/browser/labels.ts
+index 8617e1deabc9..27413dfd88c4 100644
+--- a/src/vs/workbench/browser/labels.ts
++++ b/src/vs/workbench/browser/labels.ts
+@@ -26,6 +26,7 @@ import { normalizeDriveLetter } from '../../base/common/labels.js';
+ import { IRange } from '../../editor/common/core/range.js';
+ import { ThemeIcon } from '../../base/common/themables.js';
+ import { INotebookDocumentService, extractCellOutputDetails } from '../services/notebook/common/notebookDocumentService.js';
++import { getVsmmDisplayFileName } from '../../vshoon/common/vsmmDisplayName.js';
+ 
+ export interface IResourceLabelProps {
+ 	resource?: URI | { primary?: URI; secondary?: URI };
+@@ -426,7 +427,8 @@ class ResourceLabelWidget extends IconLabel {
+ 			}
+ 
+ 			if (!name) {
+-				name = normalizeDriveLetter(basenameOrAuthority(resource));
++				// VShoon: hide VSMM's unique on-disk filename prefix in breadcrumbs and file labels (VSH-0022)
++				name = getVsmmDisplayFileName(resource) ?? normalizeDriveLetter(basenameOrAuthority(resource));
+ 			}
+ 		}
+ 
+diff --git a/src/vs/workbench/services/editor/common/customEditorLabelService.ts b/src/vs/workbench/services/editor/common/customEditorLabelService.ts
+index 4bafb2ff3706..f06129461636 100644
+--- a/src/vs/workbench/services/editor/common/customEditorLabelService.ts
++++ b/src/vs/workbench/services/editor/common/customEditorLabelService.ts
+@@ -14,6 +14,7 @@ import { InstantiationType, registerSingleton } from '../../../../platform/insta
+ import { createDecorator } from '../../../../platform/instantiation/common/instantiation.js';
+ import { IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
+ import { MRUCache } from '../../../../base/common/map.js';
++import { getVsmmDisplayFileName } from '../../../../vshoon/common/vsmmDisplayName.js';
+ 
+ interface ICustomEditorLabelObject {
+ 	readonly [key: string]: string;
+@@ -116,20 +117,23 @@ export class CustomEditorLabelService extends Disposable implements ICustomEdito
+ 	}
+ 
+ 	getName(resource: URI): string | undefined {
+-		if (!this.enabled || this.patterns.length === 0) {
+-			return undefined;
+-		}
++		if (this.enabled && this.patterns.length > 0) {
++			const key = resource.toString();
++			const cached = this.cache.get(key);
++			if (cached !== undefined) {
++				return cached ?? getVsmmDisplayFileName(resource);
++			}
+ 
+-		const key = resource.toString();
+-		const cached = this.cache.get(key);
+-		if (cached !== undefined) {
+-			return cached ?? undefined;
+-		}
++			const result = this.applyPatterns(resource);
++			this.cache.set(key, result ?? null);
+ 
+-		const result = this.applyPatterns(resource);
+-		this.cache.set(key, result ?? null);
++			if (result) {
++				return result;
++			}
++		}
+ 
+-		return result;
++		// VShoon: hide VSMM's unique on-disk filename prefix in editor tabs, window titles, and quick open (VSH-0022)
++		return getVsmmDisplayFileName(resource);
+ 	}
+ 
+ 	private applyPatterns(resource: URI): string | undefined {

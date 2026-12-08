@@ -49,7 +49,14 @@
 			"vshoonEditorTabFilter.all": "모든 편집기",
 			"vshoonEditorTabFilter.main": "메인 편집기",
 			"vshoonEditorTabFilter.ssh": "SSH 터미널",
-			"vshoonEditorTabFilter.sql": "SQL 편집기"
+			"vshoonEditorTabFilter.sql": "SQL 편집기",
+			"vshoonEditorTabFilter.vsmm": "VSMM 메모"
+		},
+		"vs/vshoon/common/windowsTaskbar": {
+			"vshoon.taskbar.newWindow": "새 창",
+			"vshoon.taskbar.newWindowDesc": "프로젝트 선택 화면을 엽니다",
+			"vshoon.taskbar.newEmptyWindow": "새 빈 창",
+			"vshoon.taskbar.newEmptyWindowDesc": "새 빈 창을 엽니다"
 		}
 	}
 }

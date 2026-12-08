@@ -1,0 +1,98 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+html, body {
+	min-height: 100%;
+	margin: 0;
+	padding: 0;
+	background: var(--vscode-editor-background);
+	color: var(--vscode-editor-foreground);
+	font-family: var(--vscode-font-family);
+}
+
+#app {
+	min-height: 100vh;
+	box-sizing: border-box;
+	padding-block: clamp(5px, 1.5vh, 15px) clamp(40px, 12vh, 120px);
+	padding-inline: 20px;
+	cursor: text;
+}
+
+.bn-container[data-color-scheme] {
+	--bn-colors-editor-background: var(--vscode-editor-background);
+	--bn-colors-editor-text: var(--vscode-editor-foreground);
+	--bn-colors-menu-background: var(--vscode-editorWidget-background);
+	--bn-colors-menu-text: var(--vscode-editorWidget-foreground, var(--vscode-editor-foreground));
+	--bn-colors-hovered-background: var(--vscode-list-hoverBackground);
+	--bn-colors-selected-background: var(--vscode-list-inactiveSelectionBackground);
+	--bn-colors-border: var(--vscode-editorWidget-border, var(--vscode-widget-border));
+	--bn-font-family: var(--vscode-font-family);
+}
+
+.bn-editor {
+	min-height: calc(100vh - 100px);
+	/* Leave room for the two 24px block controls on the leading edge. */
+	padding-inline: 48px 8px;
+	font-size: 15px;
+	line-height: 1.55;
+	cursor: text;
+}
+
+.bn-editor a[href^="#vsmm-note/"] {
+	display: inline-flex;
+	align-items: center;
+	gap: 3px;
+	padding: 0 5px;
+	border-radius: 4px;
+	color: var(--vscode-textLink-foreground, #2563eb);
+	background: var(--vscode-textBlockQuote-background, rgba(128, 128, 128, 0.12));
+	text-decoration: none;
+	border-bottom: 1px solid var(--vscode-textLink-foreground, rgba(37, 99, 235, 0.45));
+	cursor: pointer;
+	transition: background-color 100ms ease;
+}
+
+.bn-editor a[href^="#vsmm-note/"]::before {
+	content: '↗';
+	font-size: 0.82em;
+	opacity: 0.78;
+}
+
+.bn-editor a[href^="#vsmm-note/"]:hover {
+	color: var(--vscode-textLink-activeForeground, var(--vscode-textLink-foreground));
+	background: var(--vscode-list-hoverBackground, rgba(128, 128, 128, 0.2));
+}
+
+.notice {
+	cursor: default;
+	margin: 0 8px 20px;
+	padding: 12px 16px;
+	border: 1px solid var(--vscode-editorWidget-border, var(--vscode-widget-border));
+	background: var(--vscode-editorWidget-background);
+}
+
+.notice p {
+	margin: 0 0 8px;
+}
+
+.notice button {
+	margin-right: 8px;
+	padding: 4px 12px;
+	border: 1px solid transparent;
+	border-radius: 4px;
+	color: var(--vscode-button-foreground);
+	background: var(--vscode-button-background);
+	font: inherit;
+	cursor: pointer;
+}
+
+.notice button:hover {
+	background: var(--vscode-button-hoverBackground);
+}
+
+.notice button:focus-visible {
+	outline: 1px solid var(--vscode-focusBorder);
+	outline-offset: 2px;
+}

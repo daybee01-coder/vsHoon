@@ -1,8 +1,8 @@
 diff --git a/src/vs/code/electron-main/app.ts b/src/vs/code/electron-main/app.ts
-index c9736ff355fa..b7a5776d04b8 100644
+index c9736ff355fa..445be2481684 100644
 --- a/src/vs/code/electron-main/app.ts
 +++ b/src/vs/code/electron-main/app.ts
-@@ -147,6 +147,11 @@ import { NativeWebContentExtractorService } from '../../platform/webContentExtra
+@@ -147,6 +147,12 @@ import { NativeWebContentExtractorService } from '../../platform/webContentExtra
  import { AgentNetworkFilterService, IAgentNetworkFilterService } from '../../platform/networkFilter/common/networkFilterService.js';
  import { ITerminalSandboxService, NullTerminalSandboxService } from '../../platform/sandbox/common/terminalSandboxService.js';
  import ErrorTelemetry from '../../platform/telemetry/electron-main/errorTelemetry.js';
@@ -11,10 +11,11 @@ index c9736ff355fa..b7a5776d04b8 100644
 +import { VShoonLaunchMainService } from '../../vshoon/electron-main/launchMainService.js';
 +import { IVShoonStartWindowMainService, VShoonStartWindowMainService } from '../../vshoon/electron-main/startWindowMainService.js';
 +import { wrapVShoonNativeHostMainService } from '../../vshoon/electron-main/nativeHostMainService.js';
++import { registerVShoonWindowsTaskbar } from '../../vshoon/electron-main/windowsTaskbar.js';
  
  type OSProxyConfigEvent = {
  	readonly success: boolean;
-@@ -1209,6 +1214,9 @@ export class CodeApplication extends Disposable {
+@@ -1209,6 +1215,9 @@ export class CodeApplication extends Disposable {
  		// Launch
  		services.set(ILaunchMainService, new SyncDescriptor(LaunchMainService, undefined, false /* proxied to other processes */));
  
@@ -24,19 +25,25 @@ index c9736ff355fa..b7a5776d04b8 100644
  		// Diagnostics
  		services.set(IDiagnosticsMainService, new SyncDescriptor(DiagnosticsMainService, undefined, false /* proxied to other processes */));
  		services.set(IDiagnosticsService, ProxyChannel.toService(getDelayedChannel(sharedProcessReady.then(client => client.getChannel('diagnostics')))));
-@@ -1337,7 +1345,10 @@ export class CodeApplication extends Disposable {
+@@ -1337,9 +1346,16 @@ export class CodeApplication extends Disposable {
  
  		const disposables = this._register(new DisposableStore());
  
 -		const launchChannel = ProxyChannel.fromService(accessor.get(ILaunchMainService), disposables, { disableMarshalling: true });
 +		// VShoon: a second instance must not open an empty workbench window while the start
 +		// window still owns the launch, so the launch service is wrapped before it is exposed.
-+		const launchMainService = new VShoonLaunchMainService(accessor.get(ILaunchMainService), accessor.get(IVShoonStartWindowMainService), this.logService);
++		const isStartWindowEnabled = () => this.productService.applicationName === 'vshoon' && this.configurationService.getValue<boolean>(VSHOON_START_WINDOW_ENABLED_SETTING) !== false;
++		const launchMainService = new VShoonLaunchMainService(accessor.get(ILaunchMainService), accessor.get(IVShoonStartWindowMainService), isStartWindowEnabled, this.logService);
 +		const launchChannel = ProxyChannel.fromService(launchMainService, disposables, { disableMarshalling: true });
  		this.mainProcessNodeIpcServer.registerChannel('launch', launchChannel);
  
++		// VShoon: customize Windows taskbar jump list tasks before windows open.
++		disposables.add(registerVShoonWindowsTaskbar(this.productService, this.environmentMainService, accessor.get(IWorkspacesHistoryMainService)));
++
  		const diagnosticsChannel = ProxyChannel.fromService(accessor.get(IDiagnosticsMainService), disposables, { disableMarshalling: true });
-@@ -1407,7 +1418,13 @@ export class CodeApplication extends Disposable {
+ 		this.mainProcessNodeIpcServer.registerChannel('diagnostics', diagnosticsChannel);
+ 
+@@ -1407,7 +1423,15 @@ export class CodeApplication extends Disposable {
  
  		// Native host (main & shared process)
  		this.nativeHostMainService = accessor.get(INativeHostMainService);
@@ -44,14 +51,16 @@ index c9736ff355fa..b7a5776d04b8 100644
 +		const nativeHostMainService = wrapVShoonNativeHostMainService(
 +			this.nativeHostMainService,
 +			accessor.get(IVShoonStartWindowMainService),
-+			() => this.productService.applicationName === 'vshoon' && this.configurationService.getValue<boolean>(VSHOON_START_WINDOW_ENABLED_SETTING) !== false,
++			accessor.get(IWindowsMainService),
++			disposables,
++			isStartWindowEnabled,
 +			this.logService
 +		);
 +		const nativeHostChannel = ProxyChannel.fromService(nativeHostMainService, disposables, {
  			// This event has main-process consumers but no IPC consumer, so its buffer would never drain.
  			unbufferedEvents: ['onDidBlurMainWindow']
  		});
-@@ -1485,6 +1502,28 @@ export class CodeApplication extends Disposable {
+@@ -1485,6 +1509,28 @@ export class CodeApplication extends Disposable {
  
  		const context = isLaunchedFromCli(process.env) ? OpenContext.CLI : OpenContext.DESKTOP;
  		const args = this.environmentMainService.args;
@@ -80,7 +89,7 @@ index c9736ff355fa..b7a5776d04b8 100644
  
  		// Handle agents window first based on context
  		if (args['agents']) {
-@@ -1544,7 +1583,6 @@ export class CodeApplication extends Disposable {
+@@ -1544,7 +1590,6 @@ export class CodeApplication extends Disposable {
  			}
  		}
  
@@ -89,25 +98,27 @@ index c9736ff355fa..b7a5776d04b8 100644
  		const hasFolderURIs = !!args['folder-uri'];
  		const hasFileURIs = !!args['file-uri'];
 diff --git a/src/vs/platform/environment/common/argv.ts b/src/vs/platform/environment/common/argv.ts
-index 00e12e780078..665f676f5810 100644
+index 00e12e780078..4bc5fca215ac 100644
 --- a/src/vs/platform/environment/common/argv.ts
 +++ b/src/vs/platform/environment/common/argv.ts
-@@ -109,6 +109,7 @@ export interface NativeParsedArgs {
+@@ -109,6 +109,8 @@ export interface NativeParsedArgs {
  	'open-url'?: boolean;
  	'skip-release-notes'?: boolean;
  	'skip-welcome'?: boolean;
++	'start-window'?: boolean;
 +	'disable-start-window'?: boolean;
  	'disable-telemetry'?: boolean;
  	'telemetry-level'?: string;
  	'export-default-configuration'?: string;
 diff --git a/src/vs/platform/environment/node/argv.ts b/src/vs/platform/environment/node/argv.ts
-index 8a36a25aea5f..c15cb8f0c56b 100644
+index 8a36a25aea5f..41414d60277d 100644
 --- a/src/vs/platform/environment/node/argv.ts
 +++ b/src/vs/platform/environment/node/argv.ts
-@@ -108,6 +108,7 @@ export const OPTIONS: OptionDescriptions<Required<NativeParsedArgs>> = {
+@@ -108,6 +108,8 @@ export const OPTIONS: OptionDescriptions<Required<NativeParsedArgs>> = {
  	'goto': { type: 'boolean', cat: 'o', alias: 'g', args: 'file:line[:character]', description: localize('goto', "Open a file at the path on the specified line and character position.") },
  	'new-window': { type: 'boolean', cat: 'o', alias: 'n', description: localize('newWindow', "Force to open a new window.") },
  	'reuse-window': { type: 'boolean', cat: 'o', alias: 'r', description: localize('reuseWindow', "Force to open a file or folder in an already opened window.") },
++	'start-window': { type: 'boolean', cat: 'o', description: localize('startWindow', "Open the VShoon start window project selector.") },
 +	'disable-start-window': { type: 'boolean', cat: 'o', description: localize('disableStartWindow', "Skip the VShoon start window and open the workbench directly.") },
  	'agents': { type: 'boolean', cat: 'o', deprecates: ['sessions'], description: localize('agents', "Opens the agents window.") },
  	'wait': { type: 'boolean', cat: 'o', alias: 'w', description: localize('wait', "Wait for the files to be closed before returning.") },

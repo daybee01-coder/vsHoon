@@ -393,6 +393,11 @@
           "default": false,
           "description": "SSH 터미널에서 vim, less, tmux 같은 원격 프로그램이 마우스를 쓰도록 허용합니다. 끄면(기본값) 드래그가 항상 터미널 선택이 되어 바로 복사됩니다. 켜면 드래그가 원격 프로그램으로 전달되며, 이때는 Shift+드래그로 선택합니다. 새로 연결한 터미널부터 적용됩니다."
         },
+        "vssh.terminal.rememberImeState": {
+          "type": "boolean",
+          "default": true,
+          "description": "SSH 터미널의 한글/영어 입력 상태를 기억해 다른 창이나 편집기에서 변경한 뒤 다시 돌아와도 기존 한/영 상태로 자동 복원합니다 (Windows 전용)."
+        },
         "vssh.hostkey.strictChecking": {
           "type": "boolean",
           "default": true,

@@ -7,7 +7,7 @@ import { IProcessEnvironment } from '../../base/common/platform.js';
 import { NativeParsedArgs } from '../../platform/environment/common/argv.js';
 import { ILaunchMainService } from '../../platform/launch/electron-main/launchMainService.js';
 import { ILogService } from '../../platform/log/common/log.js';
-import { evaluateVShoonSecondInstance } from '../common/startWindowPolicy.js';
+import { evaluateVShoonSecondInstance, evaluateVShoonStartWindowRequest } from '../common/startWindowPolicy.js';
 import { toVShoonLaunchRequest } from '../node/launchRequest.js';
 import { IVShoonStartWindowMainService } from './startWindowMainService.js';
 
@@ -17,7 +17,8 @@ import { IVShoonStartWindowMainService } from './startWindowMainService.js';
  * While the start window owns the launch there is no workbench window yet, so upstream would
  * answer a target-less second instance by creating an empty workbench window next to the start
  * window. VShoon focuses the start window instead and only steps aside for requests that carry
- * a real target.
+ * a real target. An explicit `--start-window` request (for example from the Windows taskbar
+ * jump list) opens the project selector even when Workbench windows are already open.
  */
 export class VShoonLaunchMainService implements ILaunchMainService {
 
@@ -26,12 +27,30 @@ export class VShoonLaunchMainService implements ILaunchMainService {
 	constructor(
 		private readonly launchMainService: ILaunchMainService,
 		private readonly startWindowMainService: IVShoonStartWindowMainService,
+		private readonly isStartWindowEnabled: () => boolean,
 		private readonly logService: ILogService
 	) { }
 
 	async start(args: NativeParsedArgs, userEnv: IProcessEnvironment): Promise<void> {
+		const request = toVShoonLaunchRequest(args);
+		const explicitDecision = evaluateVShoonStartWindowRequest(!!args['start-window'], this.isStartWindowEnabled(), request);
+		if (args['start-window']) {
+			this.logService.trace('vshoon#startWindowRequestDecision', explicitDecision);
+		}
+		if (explicitDecision.show) {
+			if (await this.startWindowMainService.show({ quitWhenClosed: false })) {
+				return;
+			}
+		}
+
+		// When the user explicitly clicked the taskbar "New Window" entry while the start window
+		// is disabled in settings, fall back to upstream's new empty window behavior.
+		const effectiveArgs = args['start-window'] && !explicitDecision.show && explicitDecision.reason === 'disabled'
+			? { ...args, 'new-window': true }
+			: args;
+
 		const decision = evaluateVShoonSecondInstance({
-			...toVShoonLaunchRequest(args),
+			...toVShoonLaunchRequest(effectiveArgs),
 			startWindowOwnsLaunch: this.startWindowMainService.ownsLaunch
 		});
 
@@ -50,7 +69,7 @@ export class VShoonLaunchMainService implements ILaunchMainService {
 			this.startWindowMainService.supersede();
 		}
 
-		return this.launchMainService.start(args, userEnv);
+		return this.launchMainService.start(effectiveArgs, userEnv);
 	}
 
 	getMainProcessId(): Promise<number> {

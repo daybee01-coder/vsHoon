@@ -78,6 +78,10 @@ shared `extensions/node_modules` tree:
 | `vshoon-vssh` | `ssh2`, `iconv-lite` | MIT |
 | `vshoon-vssh` | `ppk-to-openssh` | **GPL-3.0** — see below |
 | `vshoon-vsearch` | `monaco-editor` (staged into `media/monaco`, not a runtime import) | MIT |
+| `vshoon-vsmm` | `@blocknote/core`, `@blocknote/react`, `@blocknote/mantine` | MPL-2.0 |
+
+The VSMM webview build writes the bundled dependencies' notices and BlockNote source revision to
+`extensions/vshoon-vsmm/media/third-party-notices.txt` beside the webview scripts.
 
 Review these locked dependencies, and their transitive ones, whenever they are upgraded.
 

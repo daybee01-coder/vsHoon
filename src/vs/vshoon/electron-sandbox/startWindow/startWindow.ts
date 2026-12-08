@@ -5,6 +5,7 @@
 
 import { getNLSLanguage, localize } from '../../../nls.js';
 import { getVShoonProjectFocusAfterRemoval, getVShoonProjectNavigationIndex } from '../../common/startWindowAccessibility.js';
+import { IVShoonStartWindowTheme, listVShoonStartWindowThemeCssProperties } from '../../common/startWindowTheme.js';
 
 const CHANNEL = 'vscode:vshoonStartWindow';
 
@@ -21,7 +22,7 @@ interface IResponse {
 	readonly projects?: readonly IRecentProject[];
 	readonly opened?: boolean;
 	readonly nls?: { readonly messages: string[]; readonly language: string | undefined };
-	readonly theme?: { readonly baseTheme: 'vs' | 'vs-dark' | 'hc-black' | 'hc-light'; readonly background: string; readonly foreground: string; readonly customTitleBar: boolean };
+	readonly theme?: IVShoonStartWindowTheme;
 }
 
 interface IStartWindowGlobals {
@@ -125,22 +126,30 @@ async function initializeNls(): Promise<void> {
 	}
 }
 
+let themeRule: CSSStyleRule | undefined;
+
 function applyTheme(theme: NonNullable<IResponse['theme']>): void {
 	document.documentElement.dataset.vscodeTheme = theme.baseTheme;
 	document.body.classList.toggle('custom-titlebar', theme.customTitleBar);
-	const styleSheet = Array.from(document.styleSheets).find(sheet => sheet.href?.endsWith('/startWindow.css'));
+	const styleSheet = Array.from(document.styleSheets).find(sheet => sheet.href?.endsWith('/startWindow.css'))
+		?? document.styleSheets.item(0);
 	if (!styleSheet) {
 		return;
 	}
 
-	const index = styleSheet.insertRule(':root[data-vscode-theme] {}', styleSheet.cssRules.length);
-	const themeRule = styleSheet.cssRules.item(index);
-	if (!(themeRule instanceof CSSStyleRule)) {
-		return;
+	if (!themeRule) {
+		const index = styleSheet.insertRule(':root[data-vscode-theme] {}', styleSheet.cssRules.length);
+		const inserted = styleSheet.cssRules.item(index);
+		if (!(inserted instanceof CSSStyleRule)) {
+			return;
+		}
+		themeRule = inserted;
 	}
 
-	themeRule.style.setProperty('--vscode-editor-background', theme.background);
-	themeRule.style.setProperty('--vscode-foreground', theme.foreground);
+	themeRule.style.cssText = '';
+	for (const [property, value] of listVShoonStartWindowThemeCssProperties(theme)) {
+		themeRule.style.setProperty(property, value);
+	}
 }
 
 function initializeLabels(): void {

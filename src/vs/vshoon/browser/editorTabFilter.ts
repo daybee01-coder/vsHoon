@@ -7,6 +7,7 @@ import { Codicon } from '../../base/common/codicons.js';
 import { localize, localize2 } from '../../nls.js';
 import { ILocalizedString } from '../../platform/action/common/action.js';
 import { Action2, MenuId, MenuRegistry, registerAction2 } from '../../platform/actions/common/actions.js';
+import { CommandsRegistry } from '../../platform/commands/common/commands.js';
 import { ServicesAccessor } from '../../platform/instantiation/common/instantiation.js';
 import { VShoonEditorTabFilterValue, VSHOON_EDITOR_TAB_FILTER_CONTEXT, vshoonEditorTabFilter } from '../common/editorTabFilter.js';
 
@@ -38,7 +39,8 @@ const filterTitles: Record<VShoonEditorTabFilterValue, ILocalizedString> = {
 	all: localize2('vshoonEditorTabFilter.all', "All Editors"),
 	main: localize2('vshoonEditorTabFilter.main', "Main Editors"),
 	ssh: localize2('vshoonEditorTabFilter.ssh', "SSH Terminals"),
-	sql: localize2('vshoonEditorTabFilter.sql', "SQL Editors")
+	sql: localize2('vshoonEditorTabFilter.sql', "SQL Editors"),
+	vsmm: localize2('vshoonEditorTabFilter.vsmm', "VSMM Notes")
 };
 
 function registerFilterAction(filter: VShoonEditorTabFilterValue, order: number): void {
@@ -69,3 +71,8 @@ registerFilterAction('all', 1);
 registerFilterAction('main', 1);
 registerFilterAction('ssh', 2);
 registerFilterAction('sql', 3);
+registerFilterAction('vsmm', 4);
+
+CommandsRegistry.registerCommand('_vshoon.editorTabs.setVsmmFolder', (_accessor, folder?: unknown) => {
+	vshoonEditorTabFilter.setVsmmNotesRoot(typeof folder === 'string' && folder.trim() ? folder : undefined);
+});

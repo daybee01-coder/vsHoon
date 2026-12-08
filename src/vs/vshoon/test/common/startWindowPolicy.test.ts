@@ -5,7 +5,7 @@
 
 import assert from 'assert';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../base/test/common/utils.js';
-import { evaluateVShoonNewWindow, evaluateVShoonSecondInstance, evaluateVShoonStartWindow, IVShoonLaunchRequest, IVShoonSecondInstanceContext, IVShoonStartWindowLaunchContext } from '../../common/startWindowPolicy.js';
+import { evaluateVShoonNewWindow, evaluateVShoonSecondInstance, evaluateVShoonStartWindow, evaluateVShoonStartWindowRequest, IVShoonLaunchRequest, IVShoonSecondInstanceContext, IVShoonStartWindowLaunchContext } from '../../common/startWindowPolicy.js';
 
 const defaultRequest: IVShoonLaunchRequest = {
 	disableStartWindow: false,
@@ -127,6 +127,22 @@ suite('VShoon New Window Policy', () => {
 			{ show: true },
 			{ show: false, reason: 'disabled' },
 			{ show: false, reason: 'notRequested' }
+		]);
+	});
+
+	test('shows the start window for an explicit --start-window request unless disabled or bypassed', () => {
+		assert.deepStrictEqual([
+			evaluateVShoonStartWindowRequest(true, true, defaultRequest),
+			evaluateVShoonStartWindowRequest(false, true, defaultRequest),
+			evaluateVShoonStartWindowRequest(true, false, defaultRequest),
+			evaluateVShoonStartWindowRequest(true, true, { ...defaultRequest, disableStartWindow: true }),
+			evaluateVShoonStartWindowRequest(true, true, { ...defaultRequest, hasExplicitTarget: true })
+		], [
+			{ show: true },
+			{ show: false, reason: 'notRequested' },
+			{ show: false, reason: 'disabled' },
+			{ show: false, reason: 'disabledByCli' },
+			{ show: false, reason: 'explicitTarget' }
 		]);
 	});
 

@@ -24,10 +24,72 @@
 | VSH-0015 | `patches/VSH-0015-start-project-new-window.patch` | 시작 창에서 이미 열린 프로젝트도 별도 IDE 창으로 열고 시작 창의 모니터 사용 |
 | VSH-0016 | `patches/VSH-0016-inline-jar-explorer.patch` | 기본 Explorer의 JAR 파일 노드 아래에 Decom 읽기 전용 VFS 내용 표시 |
 | VSH-0017 | `patches/VSH-0017-editor-tab-filter.patch` | 편집기 탭 막대를 메인·SSH·SQL 그룹별로 걸러 표시, 사이드바 선택에 따라 그룹 전환 |
+| VSH-0018 | `patches/VSH-0018-vsmm-webview-build.patch` | VSMM 웹뷰 빌드와 로컬 Copilot SDK 포함 |
+| VSH-0019 | `patches/VSH-0019-localized-extension-cache.patch` | 내장 확장 검사 결과를 언어별로 캐시 |
+| VSH-0020 | `patches/VSH-0020-windows-taskbar-jump-list.patch` | Windows 작업 표시줄 점프 목록 작업 항목 위임 seam |
+| VSH-0021 | `patches/VSH-0021-terminal-ime-memory.patch` | VSsh SSH 터미널 포커스 전환 시 Windows 한/영 IME 상태 기억·복원 연결 |
+| VSH-0022 | `patches/VSH-0022-vsmm-display-label.patch` | VSMM 고유 파일명 접두사(`vsmm_<8-hex>__`)를 편집기 탭·창 제목·빠른 열기·경로 표시에서 제거 |
+
+## VSH-0022 — VSMM 고유 파일명 접두사 표시 제거
+
+- 목적: VSMM이 논리 계층(서로 다른 뎁스·부모)에서 동일한 메모 이름을 저장할 수 있도록 디스크 파일명 앞에 붙이는 고유 접두사(`vsmm_<8-hex>__`)를 Workbench 편집기 탭(`.vsmm`/`.vsmm.md`/`.txt`/`.md`), 창 제목 표시줄, 열려 있는 편집기, 빠른 열기(`Ctrl+P`/`Ctrl+Tab`), Breadcrumbs 및 리소스 라벨에서 제거해 사용자에게는 순수 메모 이름만 보이게 한다.
+- 수정한 upstream 파일: `src/vs/workbench/services/editor/common/customEditorLabelService.ts`, `src/vs/workbench/browser/labels.ts`.
+- 수정 이유: 표준 확장 API의 `CustomTextEditor`는 `.txt` 일반 텍스트 편집기(`FileEditorInput`)나 Breadcrumbs·빠른 열기의 파일 라벨을 제어할 수 없으며, `CustomEditorInput`·`AbstractResourceEditorInput`·`AnythingQuickAccess`는 모두 `ICustomEditorLabelService.getName(resource)`를 공통 조회한다. `CustomEditorLabelService.getName`의 기본 fallback과 `ResourceLabelWidget.setFile`에 `getVsmmDisplayFileName(resource)` 한 줄씩만 연결하면 실제 파일 경로·URI는 그대로 유지한 채 UI 표시 이름에서만 접두사를 제거할 수 있다. 사용자 지정 `workbench.editor.customLabels.patterns`가 일치하면 기존대로 사용자 패턴이 우선한다.
+- VShoon 소유 구현: `src/vs/vshoon/common/vsmmDisplayName.ts` (`stripVsmmNoteFilePrefix`, `getVsmmDisplayFileName`), `extensions/vshoon-vsmm/src/{page,hierarchy,notes}.ts`.
+- 의존 symbol/service: `CustomEditorLabelService.getName`, `ResourceLabelWidget.setFile`.
+- 충돌 위험도: 낮음. 각 파일에 import 한 줄과 조건부 fallback 한 곳만 추가한다.
+- 테스트: `src/vs/vshoon/test/common/vsmmDisplayName.test.ts`, `extensions/vshoon-vsmm/src/{page,hierarchy}.test.ts`, `npm run test:vsmm`, `npm test`, `npm run typecheck`, `npm run layers`, `npm run lint`, `npm run sync:check -- --offline`.
+- 제거 가능 조건: upstream이 확장별 동적 리소스 표시 라벨 API를 공식 제공하는 경우.
+
+## VSH-0021 — VSsh SSH 터미널 한/영 IME 상태 기억 및 복원
+
+- 목적: Windows 환경에서 VSsh SSH/WSL 편집기 터미널이 포커스를 잃을 때(다른 편집기·패널 클릭 또는 다른 앱으로 창 전환) 현재 한글/영어 IME 상태를 기억하고, 포커스 아웃 상태에서 한/영이 바뀌더라도 해당 SSH 터미널로 다시 포커스가 돌아오면 기억해 둔 한/영 상태로 자동 복원한다.
+- 수정한 upstream 파일: `src/vs/workbench/contrib/terminal/electron-browser/terminal.contribution.ts` (VSH-0021), `src/vs/platform/native/common/native.ts`·`src/vs/platform/native/electron-main/nativeHostMainService.ts`·`src/vs/workbench/test/electron-browser/workbenchTestServices.ts` (기존 VSH-0013 확장), `src/vs/code/electron-main/app.ts` (기존 VSH-0002 확장).
+- 수정 이유: 표준 VS Code 확장 API에는 터미널 textarea 수준의 포커스/블러 이벤트와 Windows IMM32 변환 모드(`WM_IME_CONTROL` / `IMC_GETCONVERSIONMODE` / `IMC_SETCONVERSIONMODE`) 조회·설정 경로가 없다. `platform` 계층이 `vshoon`을 역참조하지 않도록 `ICommonNativeHostService`에는 `getWindowsImeMode`/`setWindowsImeMode` 메서드 선언과 기본 no-op 구현만 두고, 실제 Windows IME 제어는 `VSH-0002`가 감싼 `src/vs/vshoon/electron-main/nativeHostMainService.ts`와 `windowsIme.ts`에서 처리한다. 렌더러 쪽은 `terminal.contribution.ts`에 `VShoonTerminalImeContribution` 하나만 등록해 `ITerminalService`와 `IHostService`를 `src/vs/vshoon/electron-browser/terminalImeMemory.ts`로 연결한다.
+- VShoon 소유 구현: `src/vs/vshoon/common/terminalImeMemory.ts`, `src/vs/vshoon/electron-browser/terminalImeMemory.ts`, `src/vs/vshoon/electron-main/windowsIme.ts`, `src/vs/vshoon/electron-main/nativeHostMainService.ts`, 인프로세스 C++ N-API 네이티브 애드온 `native/vshoon-win-ime/`(`scripts/build-win-ime.mjs` → `vshoon_win_ime.node`, 외부 셸·자식 프로세스 미생성), 설정 `vssh.terminal.rememberImeState`(기본값 `true`).
+- 의존 symbol/service: `ITerminalService.onDidCreateInstance`, `ITerminalInstance.onDidFocus`/`onDidBlur`/`onDisposed`, `IHostService.onDidChangeFocus`, `INativeHostService`, `BrowserWindow.getNativeWindowHandle()`, Windows `imm32.lib`/`user32.lib`(`ImmGetDefaultIMEWnd`·`WM_IME_CONTROL`).
+- 충돌 위험도: 낮음. `terminal.contribution.ts` 끝에 contribution 클래스와 등록 한 줄을 추가하고, 기존 `VSH-0013`·`VSH-0002`에 메서드 두 개와 인자 두 개만 확장한다.
+- 테스트: `src/vs/vshoon/test/common/terminalImeMemory.test.ts`, `src/vs/vshoon/test/node/windowsIme.test.ts`, `npm run typecheck`, `npm run layers`, `npm run lint`, `npm test`, `npm run sync:check -- --offline`, Windows 개발 빌드에서 실제 `Chrome_WidgetWin_1` IME 상태 전환 검증.
+- 제거 가능 조건: upstream이 터미널별 OS IME 상태 기억·복원 기능 또는 확장 API를 공식 제공하는 경우.
+
+## VSH-0020 — Windows 작업 표시줄 점프 목록 및 새 창/새 빈 창 메뉴
+
+- 목적: Windows 작업 표시줄 아이콘 우클릭 메뉴(`작업` 섹션)에서 기존 `New Window`(`-n`) 항목을 제거하고, 프로젝트 선택 화면(시작 창)을 여는 **새 창**(`--start-window`)과 빈 Workbench 창을 바로 여는 **새 빈 창**(`--new-window --disable-start-window`) 항목을 제공한다. 포터블 모드(`data/` 폴더 존재)에서도 최근 폴더·파일 흔적은 남기지 않으면서 정적 `작업` 항목만은 정상 등록한다.
+- 수정한 upstream 파일: `src/vs/platform/workspaces/electron-main/workspacesHistoryMainService.ts` (VSH-0020), `src/vs/code/electron-main/app.ts`·`src/vs/platform/environment/{common,node}/argv.ts` (기존 VSH-0002 확장).
+- 수정 이유: `WorkspacesHistoryMainService.updateWindowsJumpList`가 `tasks` 카테고리에 `-n` 항목을 하드코딩하고, `handleWindowsJumpList`가 포터블 모드에서 점프 목록 갱신 전체를 건너뛴다. `platform` 계층이 `vshoon`을 역참조하지 않도록 선택적 `setWindowsJumpListTasksProvider` 콜백만 노출하고, 포터블 모드에서는 `tasks`만 갱신하고 최근 항목(`custom`/`recent`)은 건너뛰도록 한다. 작업 표시줄 하단 구분선 아래의 `vs Hoon` 항목은 Windows 셸이 고정 바로가기(`vs Hoon.lnk`)에서 직접 읽는 영역이라 `BrowserWindow.setAppDetails`로 바꿀 수 없으므로, **새 창**과 **새 빈 창**을 모두 `작업` 섹션에 배치한다.
+- VShoon 소유 구현: `src/vs/vshoon/common/windowsTaskbar.ts`, `src/vs/vshoon/electron-main/windowsTaskbar.ts`, `src/vs/vshoon/common/startWindowPolicy.ts`(`evaluateVShoonStartWindowRequest`), `src/vs/vshoon/electron-main/launchMainService.ts`.
+- 의존 symbol/service: `IWorkspacesHistoryMainService.setWindowsJumpListTasksProvider`, Electron `app.setJumpList`, `IVShoonStartWindowMainService.show`.
+- 충돌 위험도: 낮음. `workspacesHistoryMainService.ts`에 선택적 setter, `tasks` fallback, 포터블 모드의 정적 `tasks` 허용 분기만 추가한다.
+- 테스트: `src/vs/vshoon/test/common/windowsTaskbar.test.ts`, `src/vs/vshoon/test/common/startWindowPolicy.test.ts`, `npm run typecheck`, `npm run layers`, `npm run lint`, `npm test`, `npm run sync:check`.
+- 제거 가능 조건: upstream이 제품별 Windows 점프 목록 작업 항목 확장 지점을 제공하는 경우.
+
+## VSH-0019 — 내장 확장 언어별 캐시
+
+- 한국어 Workbench와 언어를 지정하지 않는 백그라운드 확장 검사가 겹칠 때 내장 확장 변경 알림이 잘못 뜨는 문제를 해결한다.
+- 캐시 경로를 결정하는 `CachedExtensionsScanner.getCacheFile`을 수정한다. 지정된 언어마다 내장 확장 캐시 파일을 따로 사용해야 두 검사 결과가 서로의 파일을 덮어쓰지 않는다.
+- 수정 대상은 `src/vs/platform/extensionManagement/common/extensionsScannerService.ts`와 `src/vs/platform/extensionManagement/test/node/extensionsScannerService.test.ts`다.
+- 충돌 위험도는 낮다. 내장 확장 캐시 경로 결정에만 분기를 추가한다.
+- 확장 검사 서비스 테스트로 두 검사가 겹칠 때 알림이 없고, 번역 파일이 실제로 바뀌면 알림 이벤트가 발생하는지 확인한다.
+- upstream에서 내장 확장 캐시를 언어별로 분리하거나 검사 간 캐시 덮어쓰기로 생기는 오탐을 해결하면 제거한다.
+
+## VSH-0018 — 내장 확장 빌드
+
+- 목적: VSMM BlockNote 편집기와 폴더 탐색기의 스크립트, 스타일, 제3자 라이선스 고지를 개발 및 제품 빌드에 포함한다.
+- 수정한 upstream 파일: `build/lib/extensions.ts`.
+- 수정 이유: upstream의 확장 웹뷰 빌드와 타입 검사 대상은 정적 목록으로 관리된다.
+- VShoon 소유 구현: `extensions/vshoon-vsmm/esbuild.webview.mts`, `extensions/vshoon-vsmm/webview/`.
+- 의존 symbol/service: `esbuildMediaScripts`, `buildExtensionMedia`. 편집기와 사이드바는 표준 Extension API를 사용한다.
+- 충돌 위험도: 낮음. 빌드 목록에 VSMM 항목 하나를 등록한다.
+- 검증: `npm run build`, `npm run test:vsmm`, `npm run sync:check -- --offline`, Windows 개발 빌드의 메모 작성 및 폴더 조작.
+- 제거 조건: 웹뷰 빌드가 내장 확장의 미디어 프로젝트를 자동으로 찾는 경우.
+
+로컬 Copilot 확장은 `build/lib/extensions.ts`의 `packageCopilotExtensionStream`에서 esbuild의 SDK 준비가 끝난 뒤 의존성을 수집한다. `build/lib/util.ts`의 `cleanNodeModules`에서 이 호출에 한해 `@github/copilot/sdk/index.js` 제외 규칙을 건너뛴다. Copilot 확장과 앱의 의존성에 동일한 제외 규칙을 적용할 때 확장의 SDK 진입 파일이 빠지는 문제를 해결한다.
+
+Copilot 변경의 충돌 위험도는 낮다. `compile-copilot-extension-build`의 SDK 파일과 `prepareBuiltInCopilotRipgrepShim`의 후처리를 검증한다. upstream의 로컬 빌드가 두 단계를 보장하면 이 변경을 제거한다.
 
 ## VSH-0017 — 편집기 탭 그룹 필터
 
-- 목적: 편집기 제목 도구 모음의 필터 버튼으로 **모든 편집기 / 메인 편집기 / SSH 터미널 / SQL 편집기** 중
+- 목적: 편집기 제목 도구 모음의 필터 버튼으로 **모든 편집기 / 메인 편집기 / SSH 터미널 / SQL 편집기 / VSMM 메모** 중
   하나를 고르면 그 그룹의 탭만 탭 막대에 보이고 나머지는 숨긴다. 편집기는 닫지 않는다.
 - 수정한 upstream 파일: `src/vs/workbench/browser/parts/editor/multiEditorTabsControl.ts`,
   `src/vs/workbench/browser/parts/sidebar/sidebarPart.ts`.
@@ -36,14 +98,14 @@
   스크롤, 고정 탭 위치) 탭을 빼는 대신 표시만 끈다.
 - VShoon 소유 구현: `src/vs/vshoon/common/editorTabFilter.ts`(분류, 창 단위 필터 상태, 그룹 context key
   연결), `src/vs/vshoon/browser/editorTabFilter.ts`(제목 도구 모음 드롭다운과 명령 팔레트 명령
-  `vshoon.editorTabs.show.{all,main,ssh,sql}`).
-- 분류: 편집기 영역 터미널(`workbench.editors.terminal`, VSsh SSH·WSL 세션) → SSH, 언어가 `sql`이거나
+  `vshoon.editorTabs.show.{all,main,ssh,sql,vsmm}`).
+- 분류: 편집기 영역 터미널(`workbench.editors.terminal`, VSsh SSH·WSL 세션) → SSH, VSMM 커스텀 편집기·웹뷰(`vshoon.vsmm.*`) 및 `.vsmm`/`.vsmm.md` 파일 → VSMM, 언어가 `sql`이거나
   확장자가 `.sql`인 편집기(DBConn의 제목 없는 스크립트 포함) → SQL, 나머지 → 메인.
 - 동작: seam은 세 곳이다. (1) 필터가 바뀌면 각 그룹이 활성 편집기가 숨겨질 경우 그 그룹에서 가장 최근에 쓴
   보이는 편집기로 바꾸고 탭을 다시 그린다. 해당 그룹에 맞는 편집기가 없으면 활성 탭 하나만 남긴다.
   (2) 빠른 열기·탐색기·확장 명령으로 다른 그룹의 편집기가 활성화되면 필터가 그 그룹으로 따라간다.
-  (3) 탭을 그릴 때 활성 탭이 아니고 필터에 맞지 않으면 `display: none`. (4) 사이드바가 탐색기·VSsh·Database 뷰
-  컨테이너를 열면 각각 메인·SSH·SQL로 전환한다(`showForViewContainer`). 사이드바 뷰 컨테이너 전환을 알려 주는 확장
+  (3) 탭을 그릴 때 활성 탭이 아니고 필터에 맞지 않으면 `display: none`. (4) 사이드바가 탐색기·VSsh·Database·VSMM 뷰
+  컨테이너를 열면 각각 메인·SSH·SQL·VSMM으로 전환한다(`showForViewContainer`). 사이드바 뷰 컨테이너 전환을 알려 주는 확장
   API가 없고 탐색기는 코어 뷰라 `SidebarPart`의 `onDidPaneCompositeOpen`에 한 줄을 붙였다.
 - 의존 symbol/service: `MultiEditorTabsControl.redrawTab`, `handleOpenedEditors`, `IEditorGroupView.getEditors`·
   `openEditor`, `EditorTabsControl.contextKeyService`, `MenuId.EditorTitle`, `TerminalEditorInput.ID`,
@@ -234,22 +296,22 @@ What shipping it means:
 
 ## VSH-0005 — VShoon Extension Build Registration
 
-- 목적: VShoon bundled 계약 샘플과 병합한 네 확장(DBConn, Decom, VSsh, VSearch), Spring 실행 확장, 터미널 PATH에 `vshoon` 명령을 넣는 시작 확장을 upstream의 built-in
+- 목적: VShoon bundled 계약 샘플과 병합한 네 확장(DBConn, Decom, VSsh, VSearch), Spring 실행 확장, VSMM 메모 확장, 터미널 PATH에 `vshoon` 명령을 넣는 시작 확장을 upstream의 built-in
   extension compile/watch 작업에 포함한다.
 - 수정한 upstream 파일: `build/gulpfile.extensions.ts`.
 - 이유: upstream은 시작 시간을 줄이기 위해 extension `tsconfig.json` 경로를 정적 배열로
   관리하므로 overlay 디렉터리만 추가해서는 gulp compile task가 만들어지지 않는다.
 - 의존성: `extensions/vshoon-ui-sample`, `extensions/vshoon-dbconn`, `extensions/vshoon-decom`, `extensions/vshoon-vssh`,
-  `extensions/vshoon-vsearch`, `extensions/vshoon-spring`, `extensions/vshoon-start`의 `tsconfig.json`과 upstream extension gulp task 생성기.
-- 충돌 위험도: 낮음. 정적 compile 목록에 일곱 항목을 추가한다.
-- 검증: 각 VShoon extension의 대상 compile task와 전체 `compile-extensions`.
+  `extensions/vshoon-vsearch`, `extensions/vshoon-spring`, `extensions/vshoon-vsmm`, `extensions/vshoon-start`의 `tsconfig.json`과 upstream extension gulp task 생성기.
+- 충돌 위험도: 낮음. 정적 compile 목록에 여덟 항목을 추가한다.
+- 검증: 각 VShoon extension의 대상 compile task와 전체 `compile-extensions`. VSMM은 `npm run test:vsmm`에서 컴파일과 저장·변환을 검증한다.
 - 제거 조건: upstream이 overlay extension을 자동 탐색하거나 VShoon이 별도 extension 빌드
   파이프라인을 소유하게 되는 경우.
 
 ## VSH-0010 — Bundled Modal Webviews and Bundled Extension Dependencies
 
 - 목적: 권한을 받은 bundled extension의 특정 웹뷰를 upstream Workbench 모달 또는 보조 데스크톱 창으로 열고,
-  병합한 네 확장이 사용하는 서드파티 의존성을 built-in extension 공유 의존성으로 제공한다.
+  bundled 확장이 사용하는 서드파티 의존성을 built-in extension 공유 의존성으로 제공한다.
 - 수정한 upstream 파일: `src/vs/workbench/api/browser/mainThreadWebviewPanels.ts`,
   `src/vs/workbench/contrib/webviewPanel/browser/webviewWorkbenchService.ts`,
   `src/vs/workbench/browser/parts/editor/modalEditorPart.ts`,
@@ -262,6 +324,9 @@ What shipping it means:
   `ppk-to-openssh`, VSearch 미리보기가 쓰는 `monaco-editor`)은 extension host에서 런타임 로드되거나
   빌드 시 media로 staging 되므로 재현 가능한 공유 dependency lock이 필요하다. `ppk-to-openssh`는
   GPL-3.0이며 배포 조건은 [licensing.md](licensing.md)가 기록한다.
+  VSMM은 기존 Markdown 호환성 확인과 HAMAa HTML 초안 변환에 공유 `markdown-it`을 사용한다.
+  버전과 무결성 해시는 upstream Markdown 확장과 동일하며 `npm run test:vsmm`에서 변환을 검증한다.
+  BlockNote, Mantine, React와 DOMPurify는 공유 개발 의존성으로 고정하고 VSH-0018에서 웹뷰에 번들링한다.
 - 의존 symbol/service: `MainThreadWebviewPanels`, `IWebviewWorkbenchService`, `MODAL_GROUP`, `AUX_WINDOW_GROUP`, upstream
   `ModalEditorPart`, VShoon 소유 `vshoonModalWebviewRegistry`.
 - 신뢰 경계: extension point가 bundled source만 허용하고 extension id와 view type을 함께 매칭한다.
@@ -333,9 +398,9 @@ VShoon 모듈이 담당하고 화면 경계 제한은 upstream layout을 재사�
 
 ## VSH-0007 — Start Window Package Resources
 
-- 목적: 프로덕션 desktop bundle에 시작 창 renderer 진입점과 HTML/CSS/PNG 정적 파일을 포함한다.
+- 목적: 프로덕션 desktop bundle에 시작 창 renderer 진입점과 HTML/CSS/PNG 정적 파일, 그리고 Windows IME 인프로세스 네이티브 애드온(`vs/vshoon/electron-main/*.node`)을 포함한다.
 - 수정한 upstream 파일: `build/buildfile.ts`, `build/next/index.ts`.
-- 수정 이유: 개발 실행은 `src`의 정적 파일을 직접 읽지만 패키지 빌드는 명시적인 entrypoint/resource 목록만 복사하므로, 등록하지 않으면 시작 창이 `ERR_FILE_NOT_FOUND`로 종료된다.
+- 수정 이유: 개발 실행은 `src`의 정적 파일과 `.node` 바이너리를 직접 읽지만 패키지 빌드는 명시적인 entrypoint/resource 목록만 복사하므로, 등록하지 않으면 시작 창이 `ERR_FILE_NOT_FOUND`로 종료되거나 패키지 빌드에서 Windows IME 네이티브 애드온이 누락된다.
 - 의존 symbol/service: `build/buildfile.ts`의 desktop `code` entrypoint 목록, `build/next/index.ts`의 `codeEntryPoints`와 `desktopResourcePatterns`.
 - 충돌 위험도: 낮음. 기존 desktop 목록에 VShoon 경로 항목만 추가한다.
 - 주의: 번들러가 두 벌이다. `buildfile.ts`는 기존 gulp 번들러가, `build/next/index.ts`의 `codeEntryPoints`는 현재 패키징이 사용하는 esbuild 번들러가 읽는다. 한쪽만 등록하면 개발 실행은 정상인데 패키지에서만 renderer 번들이 빠진다.

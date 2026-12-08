@@ -17,11 +17,16 @@ suite('VShoon Editor Tab Filter', () => {
 	const sqlFile: IVShoonEditorTab = { typeId: 'workbench.editors.files.fileEditorInput', resource: URI.file('/project/Query.SQL') };
 	const untitledSql = { typeId: 'workbench.editors.untitledEditorInput', resource: URI.parse('untitled:Untitled-1'), getLanguageId: () => 'sql' };
 	const untitledText = { typeId: 'workbench.editors.untitledEditorInput', resource: URI.parse('untitled:Untitled-2'), getLanguageId: () => 'plaintext' };
+	const vsmmNote: IVShoonEditorTab = { typeId: 'workbench.editors.webviewEditor', editorId: 'vshoon.vsmm.blockNote', viewType: 'vshoon.vsmm.blockNote', resource: URI.file('/notes/Memo.vsmm') };
+	const vsmmConverter: IVShoonEditorTab = { typeId: 'workbench.editors.webviewInput', editorId: 'mainThreadWebview-vshoon.vsmm.converter', viewType: 'mainThreadWebview-vshoon.vsmm.converter', resource: undefined };
+	const vsmmSource: IVShoonEditorTab = { typeId: 'workbench.editors.files.fileEditorInput', resource: URI.file('/notes/Legacy.vsmm.md') };
+	const vsmmTextNote: IVShoonEditorTab = { typeId: 'workbench.editors.files.fileEditorInput', resource: URI.file('/notes/Plain.txt') };
+	const projectTextFile: IVShoonEditorTab = { typeId: 'workbench.editors.files.fileEditorInput', resource: URI.file('/project/Notes.txt') };
 
-	test('classifies terminals as SSH, SQL by language or extension, everything else as main', () => {
+	test('classifies terminals as SSH, SQL by language or extension, VSMM by viewType or extension, everything else as main', () => {
 		assert.deepStrictEqual(
-			[terminal, javaFile, sqlFile, untitledSql, untitledText].map(classifyVShoonEditorTab),
-			['ssh', 'main', 'sql', 'sql', 'main']
+			[terminal, javaFile, sqlFile, untitledSql, untitledText, vsmmNote, vsmmConverter, vsmmSource, vsmmTextNote, projectTextFile].map(editor => classifyVShoonEditorTab(editor, '/notes')),
+			['ssh', 'main', 'sql', 'sql', 'main', 'vsmm', 'vsmm', 'vsmm', 'vsmm', 'main']
 		);
 	});
 
@@ -52,11 +57,11 @@ suite('VShoon Editor Tab Filter', () => {
 	test('follows the side bar view container that owns an editor tab group', () => {
 		const filter = store.add(new VShoonEditorTabFilter());
 		const filters: string[] = [];
-		for (const viewContainerId of ['workbench.view.extension.vssh', 'workbench.view.search', 'workbench.view.extension.dbconn', 'workbench.view.explorer']) {
+		for (const viewContainerId of ['workbench.view.extension.vssh', 'workbench.view.search', 'workbench.view.extension.dbconn', 'workbench.view.extension.vshoon-vsmm', 'workbench.view.explorer']) {
 			filter.showForViewContainer(viewContainerId);
 			filters.push(filter.filter);
 		}
 
-		assert.deepStrictEqual(filters, ['ssh', 'ssh', 'sql', 'main']);
+		assert.deepStrictEqual(filters, ['ssh', 'ssh', 'sql', 'vsmm', 'main']);
 	});
 });

@@ -11,7 +11,7 @@ index c2dbccb44dde..f43d91a25514 100644
  
  export const codeWeb = createModuleDescription('vs/code/browser/workbench/workbench');
 diff --git a/build/next/index.ts b/build/next/index.ts
-index defbaa1b9dd1..b0c6942c0657 100644
+index defbaa1b9dd1..c24ab214767d 100644
 --- a/build/next/index.ts
 +++ b/build/next/index.ts
 @@ -113,6 +113,7 @@ const codeEntryPoints = [
@@ -22,11 +22,12 @@ index defbaa1b9dd1..b0c6942c0657 100644
  ];
  
  // Web entry points (used in server-web and vscode-web)
-@@ -263,6 +264,7 @@ const desktopResourcePatterns = [
+@@ -263,6 +264,8 @@ const desktopResourcePatterns = [
  	'vs/code/electron-browser/workbench/workbench-dev.html',
  	'vs/sessions/electron-browser/sessions.html',
  	'vs/sessions/electron-browser/sessions-dev.html',
 +	'vs/vshoon/electron-sandbox/startWindow/*.{html,css,png}',
++	'vs/vshoon/electron-main/*.node',
  	'vs/workbench/services/extensions/worker/webWorkerExtensionHostIframe.html',
  	'vs/workbench/contrib/webview/browser/pre/*.html',
  

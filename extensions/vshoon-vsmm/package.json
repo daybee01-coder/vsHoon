@@ -1,0 +1,129 @@
+{
+	"name": "vshoon-vsmm",
+	"displayName": "VSMM",
+	"description": "%description%",
+	"version": "0.2.0",
+	"publisher": "vshoon",
+	"private": true,
+	"license": "MIT",
+	"engines": {
+		"vscode": "^1.137.0"
+	},
+	"categories": ["Other"],
+	"extensionKind": ["ui"],
+	"capabilities": {
+		"untrustedWorkspaces": { "supported": true },
+		"virtualWorkspaces": true
+	},
+	"main": "./out/extension.js",
+	"l10n": "./l10n",
+	"scripts": {
+		"compile": "gulp compile-extension:vshoon-vsmm",
+		"watch": "gulp watch-extension:vshoon-vsmm"
+	},
+	"contributes": {
+		"customEditors": [
+			{
+				"viewType": "vshoon.vsmm.blockNote",
+				"displayName": "%editor.title%",
+				"selector": [{ "filenamePattern": "*.vsmm" }, { "filenamePattern": "*.vsmm.md" }],
+				"priority": "default"
+			}
+		],
+		"viewsContainers": {
+			"activitybar": [{ "id": "vshoon-vsmm", "title": "VSMM", "icon": "resources/notes.svg" }]
+		},
+		"views": {
+			"vshoon-vsmm": [{ "type": "webview", "id": "vshoon.vsmm.notes", "name": "%view.notes%" }]
+		},
+		"commands": [
+			{ "command": "vshoon.vsmm.chooseFolder", "title": "%command.chooseFolder%", "category": "VSMM", "icon": "$(folder-opened)" },
+			{ "command": "vshoon.vsmm.newNote", "title": "%command.newNote%", "category": "VSMM", "icon": "$(edit)" },
+			{ "command": "vshoon.vsmm.newTextNote", "title": "%command.newTextNote%", "category": "VSMM", "icon": "$(new-file)" },
+			{ "command": "vshoon.vsmm.newChildNote", "title": "%command.newChildNote%", "category": "VSMM", "icon": "$(add)" },
+			{ "command": "vshoon.vsmm.newChildTextNote", "title": "%command.newChildTextNote%", "category": "VSMM", "icon": "$(new-file)" },
+			{ "command": "vshoon.vsmm.openConverter", "title": "%command.openConverter%", "category": "VSMM", "icon": "$(arrow-swap)" },
+			{ "command": "vshoon.vsmm.search", "title": "%command.search%", "category": "VSMM", "icon": "$(search)" },
+			{ "command": "vshoon.vsmm.refresh", "title": "%command.refresh%", "category": "VSMM", "icon": "$(refresh)" },
+			{ "command": "vshoon.vsmm.pinFavorite", "title": "%command.pinFavorite%", "category": "VSMM", "icon": "$(pinned)" },
+			{ "command": "vshoon.vsmm.unpinFavorite", "title": "%command.unpinFavorite%", "category": "VSMM", "icon": "$(pin)" },
+			{ "command": "vshoon.vsmm.copyNoteLink", "title": "%command.copyNoteLink%", "category": "VSMM", "icon": "$(link)" },
+			{ "command": "vshoon.vsmm.insertNoteLink", "title": "%command.insertNoteLink%", "category": "VSMM", "icon": "$(link)" },
+			{ "command": "vshoon.vsmm.rename", "title": "%command.rename%", "category": "VSMM" },
+			{ "command": "vshoon.vsmm.convertToText", "title": "%command.convertToText%", "category": "VSMM" },
+			{ "command": "vshoon.vsmm.convertToMarkdown", "title": "%command.convertToMarkdown%", "category": "VSMM" },
+			{ "command": "vshoon.vsmm.duplicate", "title": "%command.duplicate%", "category": "VSMM", "icon": "$(copy)" },
+			{ "command": "vshoon.vsmm.trash", "title": "%command.trash%", "category": "VSMM", "icon": "$(trash)" },
+			{ "command": "vshoon.vsmm.copyMarkdown", "title": "%command.copyMarkdown%", "category": "VSMM" }
+		],
+		"keybindings": [
+			{
+				"command": "vshoon.vsmm.newNote",
+				"key": "ctrl+alt+n",
+				"mac": "cmd+alt+n",
+				"when": "focusedView == vshoon.vsmm.notes"
+			},
+			{
+				"command": "vshoon.vsmm.openConverter",
+				"key": "ctrl+alt+m",
+				"mac": "cmd+alt+m",
+				"when": "focusedView == vshoon.vsmm.notes"
+			},
+			{
+				"command": "vshoon.vsmm.insertNoteLink",
+				"key": "ctrl+shift+l",
+				"mac": "cmd+shift+l",
+				"when": "activeCustomEditorId == vshoon.vsmm.blockNote"
+			},
+			{
+				"command": "vshoon.vsmm.rename",
+				"key": "f2",
+				"when": "focusedView == vshoon.vsmm.notes || activeCustomEditorId == vshoon.vsmm.blockNote || (vshoon.vsmm.activeTextNote && editorFocus && !findInputFocussed && !replaceInputFocussed)"
+			}
+		],
+		"menus": {
+			"commandPalette": [
+				{ "command": "vshoon.vsmm.newChildNote", "when": "false" },
+				{ "command": "vshoon.vsmm.newChildTextNote", "when": "false" },
+				{ "command": "vshoon.vsmm.pinFavorite", "when": "false" },
+				{ "command": "vshoon.vsmm.unpinFavorite", "when": "false" },
+				{ "command": "vshoon.vsmm.copyNoteLink", "when": "false" },
+				{ "command": "vshoon.vsmm.duplicate", "when": "false" },
+				{ "command": "vshoon.vsmm.rename", "when": "activeCustomEditorId == vshoon.vsmm.blockNote || vshoon.vsmm.activeTextNote" },
+				{ "command": "vshoon.vsmm.convertToText", "when": "activeCustomEditorId == vshoon.vsmm.blockNote" },
+				{ "command": "vshoon.vsmm.convertToMarkdown", "when": "vshoon.vsmm.activeTextNote" },
+				{ "command": "vshoon.vsmm.trash", "when": "activeCustomEditorId == vshoon.vsmm.blockNote || vshoon.vsmm.activeTextNote" }
+			],
+			"view/title": [
+				{ "command": "vshoon.vsmm.newNote", "when": "view == vshoon.vsmm.notes", "group": "navigation@1" },
+				{ "command": "vshoon.vsmm.openConverter", "when": "view == vshoon.vsmm.notes", "group": "navigation@2" },
+				{ "command": "vshoon.vsmm.search", "when": "view == vshoon.vsmm.notes && vshoon.vsmm.hasFolder", "group": "navigation@3" },
+				{ "command": "vshoon.vsmm.chooseFolder", "when": "view == vshoon.vsmm.notes", "group": "1_notes@1" },
+				{ "command": "vshoon.vsmm.refresh", "when": "view == vshoon.vsmm.notes && vshoon.vsmm.hasFolder", "group": "1_notes@2" }
+			],
+			"webview/context": [
+				{ "command": "vshoon.vsmm.newNote", "when": "webviewId == vshoon.vsmm.notes && webviewSection == root", "group": "1_notes@1" },
+				{ "command": "vshoon.vsmm.newTextNote", "when": "webviewId == vshoon.vsmm.notes && webviewSection == root", "group": "1_notes@2" },
+				{ "command": "vshoon.vsmm.openConverter", "when": "webviewId == vshoon.vsmm.notes && webviewSection == root", "group": "1_notes@3" },
+				{ "command": "vshoon.vsmm.newChildNote", "when": "webviewId == vshoon.vsmm.notes && (webviewSection == note || webviewSection == note-pinned)", "group": "1_notes@1" },
+				{ "command": "vshoon.vsmm.newChildTextNote", "when": "webviewId == vshoon.vsmm.notes && (webviewSection == note || webviewSection == note-pinned)", "group": "1_notes@2" },
+				{ "command": "vshoon.vsmm.pinFavorite", "when": "webviewId == vshoon.vsmm.notes && webviewSection == note", "group": "1_notes@3" },
+				{ "command": "vshoon.vsmm.unpinFavorite", "when": "webviewId == vshoon.vsmm.notes && webviewSection == note-pinned", "group": "1_notes@3" },
+				{ "command": "vshoon.vsmm.copyNoteLink", "when": "webviewId == vshoon.vsmm.notes && (webviewSection == note || webviewSection == note-pinned)", "group": "2_export@1" },
+				{ "command": "vshoon.vsmm.copyMarkdown", "when": "webviewId == vshoon.vsmm.notes && (webviewSection == note || webviewSection == note-pinned)", "group": "2_export@2" },
+				{ "command": "vshoon.vsmm.duplicate", "when": "webviewId == vshoon.vsmm.notes && (webviewSection == note || webviewSection == note-pinned)", "group": "3_file@1" },
+				{ "command": "vshoon.vsmm.rename", "when": "webviewId == vshoon.vsmm.notes && (webviewSection == note || webviewSection == note-pinned)", "group": "3_file@2" },
+				{ "command": "vshoon.vsmm.convertToText", "when": "webviewId == vshoon.vsmm.notes && (webviewSection == note || webviewSection == note-pinned) && noteFormat == markdown", "group": "3_file@3" },
+				{ "command": "vshoon.vsmm.convertToMarkdown", "when": "webviewId == vshoon.vsmm.notes && (webviewSection == note || webviewSection == note-pinned) && noteFormat == text", "group": "3_file@3" },
+				{ "command": "vshoon.vsmm.trash", "when": "webviewId == vshoon.vsmm.notes && (webviewSection == note || webviewSection == note-pinned)", "group": "3_file@4" }
+			],
+			"editor/title": [
+				{ "command": "vshoon.vsmm.insertNoteLink", "when": "activeCustomEditorId == vshoon.vsmm.blockNote", "group": "navigation@1" },
+				{ "command": "vshoon.vsmm.trash", "when": "activeCustomEditorId == vshoon.vsmm.blockNote || vshoon.vsmm.activeTextNote", "group": "navigation@2" },
+				{ "command": "vshoon.vsmm.copyMarkdown", "when": "activeCustomEditorId == vshoon.vsmm.blockNote", "group": "1_vsmm@1" },
+				{ "command": "vshoon.vsmm.convertToText", "when": "activeCustomEditorId == vshoon.vsmm.blockNote", "group": "1_vsmm@2" },
+				{ "command": "vshoon.vsmm.convertToMarkdown", "when": "vshoon.vsmm.activeTextNote", "group": "1_vsmm@2" }
+			]
+		}
+	}
+}

@@ -1,8 +1,8 @@
 diff --git a/build/gulpfile.extensions.ts b/build/gulpfile.extensions.ts
-index dafca7f2adde..e90286beb00b 100644
+index dafca7f2adde..144fee7284fb 100644
 --- a/build/gulpfile.extensions.ts
 +++ b/build/gulpfile.extensions.ts
-@@ -86,6 +86,13 @@ const compilations = [
+@@ -86,6 +86,14 @@ const compilations = [
  	'extensions/tunnel-forwarding/tsconfig.json',
  	'extensions/typescript-language-features/web/tsconfig.json',
  	'extensions/typescript-language-features/tsconfig.json',
@@ -12,6 +12,7 @@ index dafca7f2adde..e90286beb00b 100644
 +	'extensions/vshoon-vssh/tsconfig.json',
 +	'extensions/vshoon-ui-sample/tsconfig.json',
 +	'extensions/vshoon-spring/tsconfig.json',
++	'extensions/vshoon-vsmm/tsconfig.json',
 +	'extensions/vshoon-start/tsconfig.json',
  	'extensions/vscode-api-tests/tsconfig.json',
  	'extensions/vscode-colorize-tests/tsconfig.json',

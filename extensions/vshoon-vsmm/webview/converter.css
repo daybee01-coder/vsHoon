@@ -1,0 +1,421 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+html, body, #app {
+	height: 100%;
+	margin: 0;
+	padding: 0;
+	overflow: hidden;
+}
+
+body {
+	background: var(--vscode-editor-background);
+	color: var(--vscode-editor-foreground);
+	font-family: var(--vscode-font-family);
+	font-size: var(--vscode-font-size, 13px);
+}
+
+[hidden] {
+	display: none !important;
+}
+
+.converter-shell {
+	display: flex;
+	flex-direction: column;
+	height: 100%;
+}
+
+.toolbar {
+	flex: none;
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 8px;
+	padding: 10px 16px;
+	border-bottom: 1px solid var(--vscode-editorWidget-border, var(--vscode-widget-border, rgba(128, 128, 128, 0.2)));
+	background: var(--vscode-editorWidget-background, var(--vscode-sideBar-background));
+}
+
+.toolbar-spacer {
+	flex: 1;
+	min-width: 8px;
+}
+
+.template-picker {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.dropdown {
+	position: relative;
+}
+
+.dropdown-trigger {
+	display: inline-flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	height: 30px;
+	min-width: 116px;
+	padding: 0 10px 0 12px;
+	border-radius: 8px;
+	border: 1px solid var(--vscode-dropdown-border, var(--vscode-widget-border, rgba(128, 128, 128, 0.26)));
+	background: var(--vscode-dropdown-background, var(--vscode-input-background));
+	color: var(--vscode-dropdown-foreground, var(--vscode-foreground));
+	font: inherit;
+	font-size: 12.5px;
+	font-weight: 500;
+	cursor: pointer;
+	outline: none;
+	transition: border-color 120ms ease, background-color 120ms ease;
+}
+
+.dropdown-trigger:hover {
+	background: var(--vscode-list-hoverBackground);
+}
+
+.dropdown.open .dropdown-trigger,
+.dropdown-trigger:focus-visible {
+	border-color: var(--vscode-focusBorder);
+}
+
+.dropdown-chevron {
+	width: 13px;
+	height: 13px;
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 1.6;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+	opacity: 0.72;
+	transition: transform 140ms ease;
+}
+
+.dropdown.open .dropdown-chevron {
+	transform: rotate(180deg);
+}
+
+.dropdown-menu {
+	position: absolute;
+	top: calc(100% + 5px);
+	left: 0;
+	min-width: 100%;
+	padding: 4px;
+	border-radius: 10px;
+	border: 1px solid var(--vscode-menu-border, var(--vscode-widget-border, rgba(128, 128, 128, 0.28)));
+	background: var(--vscode-menu-background, var(--vscode-editorWidget-background, var(--vscode-editor-background)));
+	box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
+	z-index: 40;
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	box-sizing: border-box;
+}
+
+.dropdown-item {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	width: 100%;
+	padding: 6px 10px;
+	border: none;
+	border-radius: 7px;
+	background: transparent;
+	color: var(--vscode-menu-foreground, var(--vscode-foreground));
+	font: inherit;
+	font-size: 12.5px;
+	text-align: left;
+	white-space: nowrap;
+	cursor: pointer;
+	outline: none;
+	transition: background-color 80ms ease;
+}
+
+.dropdown-item:hover,
+.dropdown-item:focus-visible {
+	background: var(--vscode-menu-selectionBackground, var(--vscode-list-hoverBackground));
+	color: var(--vscode-menu-selectionForeground, var(--vscode-foreground));
+}
+
+.dropdown-item.selected {
+	font-weight: 600;
+}
+
+.dropdown-check {
+	width: 13px;
+	height: 13px;
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 1.8;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+	opacity: 0;
+	flex: none;
+}
+
+.dropdown-item.selected .dropdown-check {
+	opacity: 0.9;
+}
+
+.swap-btn {
+	width: 30px;
+	height: 30px;
+	padding: 0;
+	border-radius: 8px;
+	justify-content: center;
+}
+
+.option-toggle {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	padding: 0 4px;
+	font-size: 12px;
+	color: var(--vscode-descriptionForeground);
+	cursor: pointer;
+	user-select: none;
+}
+
+.option-toggle input {
+	margin: 0;
+	cursor: pointer;
+}
+
+.segmented {
+	display: inline-flex;
+	padding: 2px;
+	border-radius: 7px;
+	background: var(--vscode-input-background);
+	border: 1px solid var(--vscode-widget-border, rgba(128, 128, 128, 0.22));
+	gap: 2px;
+}
+
+.segmented.compact {
+	padding: 1px;
+	border-radius: 5px;
+}
+
+.seg-btn {
+	border: none;
+	border-radius: 5px;
+	padding: 5px 10px;
+	background: transparent;
+	color: var(--vscode-descriptionForeground);
+	font: inherit;
+	font-size: 12.5px;
+	font-weight: 500;
+	cursor: pointer;
+	transition: background-color 100ms ease, color 100ms ease;
+}
+
+.segmented.compact .seg-btn {
+	padding: 2px 8px;
+	font-size: 11.5px;
+	border-radius: 4px;
+}
+
+.seg-btn:hover {
+	color: var(--vscode-foreground);
+}
+
+.seg-btn.active {
+	background: var(--vscode-button-background);
+	color: var(--vscode-button-foreground);
+}
+
+.tool-btn {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	height: 28px;
+	padding: 0 10px;
+	border-radius: 6px;
+	border: 1px solid var(--vscode-widget-border, rgba(128, 128, 128, 0.24));
+	background: transparent;
+	color: var(--vscode-foreground);
+	font: inherit;
+	font-size: 12.5px;
+	cursor: pointer;
+	transition: background-color 100ms ease, opacity 100ms ease;
+}
+
+.tool-btn:hover:not(:disabled) {
+	background: var(--vscode-list-hoverBackground);
+}
+
+.tool-btn.primary {
+	border-color: transparent;
+	background: var(--vscode-button-background);
+	color: var(--vscode-button-foreground);
+}
+
+.tool-btn.primary:hover:not(:disabled) {
+	background: var(--vscode-button-hoverBackground);
+}
+
+.tool-btn:disabled {
+	opacity: 0.45;
+	cursor: default;
+}
+
+.tool-btn:focus-visible,
+.seg-btn:focus-visible {
+	outline: 1px solid var(--vscode-focusBorder);
+	outline-offset: 1px;
+}
+
+.tool-btn svg {
+	width: 14px;
+	height: 14px;
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 1.5;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+}
+
+.panes {
+	flex: 1;
+	min-height: 0;
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+}
+
+@media (max-width: 720px) {
+	.panes {
+		grid-template-columns: 1fr;
+		grid-template-rows: 1fr 1fr;
+	}
+}
+
+.pane {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+	min-height: 0;
+	border-right: 1px solid var(--vscode-editorWidget-border, var(--vscode-widget-border, rgba(128, 128, 128, 0.2)));
+}
+
+.pane:last-child {
+	border-right: none;
+}
+
+.pane-header {
+	flex: none;
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	height: 36px;
+	padding: 0 14px;
+	border-bottom: 1px solid var(--vscode-editorWidget-border, var(--vscode-widget-border, rgba(128, 128, 128, 0.16)));
+}
+
+.pane-title {
+	font-size: 12px;
+	font-weight: 600;
+	letter-spacing: 0.02em;
+	color: var(--vscode-foreground);
+}
+
+.pane-stats {
+	margin-left: auto;
+	font-size: 11.5px;
+	color: var(--vscode-descriptionForeground);
+}
+
+.code-area {
+	flex: 1;
+	min-height: 0;
+	width: 100%;
+	padding: 14px 16px;
+	border: none;
+	resize: none;
+	outline: none;
+	box-sizing: border-box;
+	background: var(--vscode-editor-background);
+	color: var(--vscode-editor-foreground);
+	font-family: var(--vscode-editor-font-family, monospace);
+	font-size: var(--vscode-editor-font-size, 13.5px);
+	line-height: 1.6;
+	tab-size: 2;
+}
+
+.code-area::placeholder {
+	color: var(--vscode-input-placeholderForeground, var(--vscode-descriptionForeground));
+	opacity: 0.7;
+}
+
+.preview-area {
+	flex: 1;
+	min-height: 0;
+	overflow: auto;
+	padding: 16px 20px;
+	line-height: 1.65;
+	font-size: 14.5px;
+}
+
+.preview-area h1,
+.preview-area h2,
+.preview-area h3 {
+	margin-top: 1.1em;
+	margin-bottom: 0.45em;
+}
+
+.preview-area h1:first-child,
+.preview-area h2:first-child,
+.preview-area p:first-child {
+	margin-top: 0;
+}
+
+.preview-area pre {
+	padding: 12px 14px;
+	border-radius: 6px;
+	overflow-x: auto;
+	background: var(--vscode-textCodeBlock-background, rgba(128, 128, 128, 0.14));
+}
+
+.preview-area code {
+	font-family: var(--vscode-editor-font-family, monospace);
+	font-size: 0.92em;
+	padding: 1px 4px;
+	border-radius: 3px;
+	background: var(--vscode-textCodeBlock-background, rgba(128, 128, 128, 0.14));
+}
+
+.preview-area pre code {
+	padding: 0;
+	background: transparent;
+}
+
+.preview-area blockquote {
+	margin: 0.8em 0;
+	padding: 4px 12px;
+	border-left: 3px solid var(--vscode-textBlockQuote-border, var(--vscode-focusBorder));
+	background: var(--vscode-textBlockQuote-background, rgba(128, 128, 128, 0.08));
+}
+
+.preview-area table {
+	border-collapse: collapse;
+	width: 100%;
+	margin: 0.8em 0;
+}
+
+.preview-area th,
+.preview-area td {
+	border: 1px solid var(--vscode-widget-border, rgba(128, 128, 128, 0.3));
+	padding: 6px 10px;
+	text-align: left;
+}
+
+.preview-area th {
+	background: var(--vscode-editorWidget-background, rgba(128, 128, 128, 0.1));
+}
+
+.preview-empty {
+	color: var(--vscode-descriptionForeground);
+	opacity: 0.72;
+}

@@ -1,0 +1,23 @@
+{
+	"description": "BlockNote로 계층형 로컬 메모를 작성하고 정리합니다.",
+	"editor.title": "VSMM BlockNote 편집기",
+	"view.notes": "메모",
+	"command.chooseFolder": "메모 폴더 선택",
+	"command.newNote": "새 노트",
+	"command.newTextNote": "새 텍스트 노트 (.txt)",
+	"command.newChildNote": "하위 메모 만들기",
+	"command.newChildTextNote": "하위 텍스트 메모 만들기 (.txt)",
+	"command.openConverter": "템플릿 변환",
+	"command.search": "이름으로 메모 찾기",
+	"command.refresh": "메모 새로 고침",
+	"command.pinFavorite": "즐겨찾기에 고정",
+	"command.unpinFavorite": "즐겨찾기 해제",
+	"command.copyNoteLink": "노트 링크 복사",
+	"command.insertNoteLink": "노트 하이퍼링크 삽입",
+	"command.rename": "이름 바꾸기",
+	"command.convertToText": "텍스트 노트(.txt)로 변환",
+	"command.convertToMarkdown": "Markdown 노트(.md)로 변환",
+	"command.duplicate": "복제",
+	"command.trash": "메모 삭제 (휴지통으로 이동)",
+	"command.copyMarkdown": "Markdown으로 복사"
+}

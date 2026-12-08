@@ -1,0 +1,73 @@
+diff --git a/src/vs/workbench/contrib/terminal/electron-browser/terminal.contribution.ts b/src/vs/workbench/contrib/terminal/electron-browser/terminal.contribution.ts
+index b439e425bd32..7bb5b0d92517 100644
+--- a/src/vs/workbench/contrib/terminal/electron-browser/terminal.contribution.ts
++++ b/src/vs/workbench/contrib/terminal/electron-browser/terminal.contribution.ts
+@@ -3,11 +3,19 @@
+  *  Licensed under the MIT License. See License.txt in the project root for license information.
+  *--------------------------------------------------------------------------------------------*/
+ 
++import { mainWindow } from '../../../../base/browser/window.js';
++import { Event } from '../../../../base/common/event.js';
++import { Disposable } from '../../../../base/common/lifecycle.js';
++import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
+ import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
+ import { registerMainProcessRemoteService } from '../../../../platform/ipc/electron-browser/services.js';
++import { INativeHostService } from '../../../../platform/native/common/native.js';
+ import { Registry } from '../../../../platform/registry/common/platform.js';
+-import { ILocalPtyService, TerminalIpcChannels } from '../../../../platform/terminal/common/terminal.js';
+-import { IWorkbenchContributionsRegistry, WorkbenchPhase, Extensions as WorkbenchExtensions, registerWorkbenchContribution2 } from '../../../common/contributions.js';
++import { ILocalPtyService, TerminalIpcChannels, TerminalLocation } from '../../../../platform/terminal/common/terminal.js';
++import { IVShoonTerminalInstanceLike, registerVShoonTerminalImeMemory } from '../../../../vshoon/electron-browser/terminalImeMemory.js';
++import { IWorkbenchContribution, IWorkbenchContributionsRegistry, WorkbenchPhase, Extensions as WorkbenchExtensions, registerWorkbenchContribution2 } from '../../../common/contributions.js';
++import { IHostService } from '../../../services/host/browser/host.js';
++import { ITerminalInstance, ITerminalService } from '../browser/terminal.js';
+ import { ITerminalProfileResolverService } from '../common/terminal.js';
+ import { TerminalNativeContribution } from './terminalNativeContribution.js';
+ import { ElectronTerminalProfileResolverService } from './terminalProfileResolverService.js';
+@@ -25,3 +33,46 @@ const workbenchRegistry = Registry.as<IWorkbenchContributionsRegistry>(Workbench
+ // terminal while connecting to the remote.
+ registerWorkbenchContribution2(LocalTerminalBackendContribution.ID, LocalTerminalBackendContribution, WorkbenchPhase.BlockStartup);
+ workbenchRegistry.registerWorkbenchContribution(TerminalNativeContribution, LifecyclePhase.Restored);
++
++function toVShoonTerminalInstanceLike(instance: ITerminalInstance): IVShoonTerminalInstanceLike {
++	return {
++		instanceId: instance.instanceId,
++		get hasFocus() { return instance.hasFocus; },
++		onDidFocus: instance.onDidFocus,
++		onDidBlur: instance.onDidBlur,
++		onDisposed: instance.onDisposed,
++		imeDescriptor: {
++			isEditorLocation: instance.target === TerminalLocation.Editor,
++			isCustomPty: Boolean(instance.shellLaunchConfig.customPtyImplementation),
++			isExtensionOwned: Boolean(instance.shellLaunchConfig.isExtensionOwnedTerminal),
++			isTransient: Boolean(instance.shellLaunchConfig.isTransient)
++		},
++		getTextarea: () => instance.xterm?.raw.textarea
++	};
++}
++
++class VShoonTerminalImeContribution extends Disposable implements IWorkbenchContribution {
++
++	static readonly ID = 'workbench.contrib.vshoonTerminalIme';
++
++	constructor(
++		@ITerminalService terminalService: ITerminalService,
++		@IHostService hostService: IHostService,
++		@INativeHostService nativeHostService: INativeHostService,
++		@IConfigurationService configurationService: IConfigurationService
++	) {
++		super();
++		this._register(registerVShoonTerminalImeMemory(
++			{
++				get instances() { return terminalService.instances.map(toVShoonTerminalInstanceLike); },
++				onDidCreateInstance: Event.map(terminalService.onDidCreateInstance, toVShoonTerminalInstanceLike, this._store),
++				onDidChangeWindowFocus: hostService.onDidChangeFocus,
++				windowId: mainWindow.vscodeWindowId
++			},
++			nativeHostService,
++			configurationService
++		));
++	}
++}
++
++registerWorkbenchContribution2(VShoonTerminalImeContribution.ID, VShoonTerminalImeContribution, WorkbenchPhase.AfterRestored);
