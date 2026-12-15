@@ -347,3 +347,30 @@ export function listVShoonStartWindowThemeCssProperties(theme: IVShoonStartWindo
 	}
 	return entries;
 }
+
+/** Returns true when two resolved start-window themes produce identical visuals. */
+export function areVShoonStartWindowThemesEqual(
+	a: IVShoonStartWindowTheme | undefined,
+	b: IVShoonStartWindowTheme | undefined
+): boolean {
+	if (a === b) {
+		return true;
+	}
+	if (!a || !b) {
+		return false;
+	}
+	if (
+		a.baseTheme !== b.baseTheme ||
+		a.background !== b.background ||
+		a.foreground !== b.foreground ||
+		a.customTitleBar !== b.customTitleBar
+	) {
+		return false;
+	}
+	for (const [key] of COLOR_TOKEN_TO_CSS_VAR) {
+		if (a.colors?.[key] !== b.colors?.[key]) {
+			return false;
+		}
+	}
+	return true;
+}

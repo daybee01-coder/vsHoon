@@ -1,5 +1,5 @@
 diff --git a/src/vs/workbench/browser/parts/editor/multiEditorTabsControl.ts b/src/vs/workbench/browser/parts/editor/multiEditorTabsControl.ts
-index 9b68bee9ebf9..a0861fd1c48d 100644
+index 9b68bee9ebf9..195f313dc5ab 100644
 --- a/src/vs/workbench/browser/parts/editor/multiEditorTabsControl.ts
 +++ b/src/vs/workbench/browser/parts/editor/multiEditorTabsControl.ts
 @@ -58,6 +58,7 @@ import { IReadonlyEditorGroupModel } from '../../../common/editor/editorGroupMod
@@ -10,7 +10,7 @@ index 9b68bee9ebf9..a0861fd1c48d 100644
  
  const modifierKeyEmitter = ModifierKeyEmitter.getInstance();
  
-@@ -179,6 +180,22 @@ export class MultiEditorTabsControl extends EditorTabsControl {
+@@ -179,6 +180,32 @@ export class MultiEditorTabsControl extends EditorTabsControl {
  		// React to Alt being held/released to swap in the "Close Others" tab action
  		// for the currently hovered tab only (if any).
  		this._register(modifierKeyEmitter.event(() => this.updateTabActionForHoveredTab()));
@@ -20,6 +20,7 @@ index 9b68bee9ebf9..a0861fd1c48d 100644
 +	}
 +
 +	private handleVShoonEditorTabFilterChange(): void {
++		const wasHidden = this.tabsAndActionsContainer?.classList.contains('empty') ?? false;
 +		const activeEditor = this.groupView.activeEditor;
 +		if (activeEditor && !vshoonEditorTabFilter.isVisible(activeEditor)) {
 +			const visibleEditor = this.groupView.getEditors(EditorsOrder.MOST_RECENTLY_ACTIVE).find(editor => vshoonEditorTabFilter.isVisible(editor));
@@ -29,11 +30,20 @@ index 9b68bee9ebf9..a0861fd1c48d 100644
 +			}
 +		}
 +
-+		this.redraw({ forceRevealActiveTab: true });
++		this.updateTabsControlVisibility();
++		if (!this.visible) {
++			this.layoutScheduler.clear();
++		} else {
++			this.redraw({ forceRevealActiveTab: true });
++		}
++
++		if (wasHidden !== !this.visible) {
++			this.groupView.relayout();
++		}
  	}
  
  	private updateTabActionForHoveredTab(): void {
-@@ -641,6 +658,11 @@ export class MultiEditorTabsControl extends EditorTabsControl {
+@@ -641,6 +668,11 @@ export class MultiEditorTabsControl extends EditorTabsControl {
  			this.layout(this.dimensions, { forceRevealActiveTab: true });
  		}
  
@@ -45,7 +55,7 @@ index 9b68bee9ebf9..a0861fd1c48d 100644
  		return didChange;
  	}
  
-@@ -1717,6 +1739,9 @@ export class MultiEditorTabsControl extends EditorTabsControl {
+@@ -1717,6 +1749,9 @@ export class MultiEditorTabsControl extends EditorTabsControl {
  
  		tabContainer.classList.toggle('has-icon', options.showIcons && options.hasIcons);
  
@@ -55,6 +65,15 @@ index 9b68bee9ebf9..a0861fd1c48d 100644
  		tabContainer.classList.toggle('sticky', isTabSticky);
  		for (const option of ['normal', 'compact', 'shrink']) {
  			tabContainer.classList.toggle(`sticky-${option}`, isTabSticky && options.pinnedTabSizing === option);
+@@ -2321,7 +2356,7 @@ export class MultiEditorTabsControl extends EditorTabsControl {
+ 	}
+ 
+ 	private get visible(): boolean {
+-		return this.tabsModel.count > 0;
++		return this.tabsModel.count > 0 && !vshoonEditorTabFilter.hidesTabBar;
+ 	}
+ 
+ 	private getTabAndIndex(editor: EditorInput): [HTMLElement, number /* index */] | undefined {
 diff --git a/src/vs/workbench/browser/parts/sidebar/sidebarPart.ts b/src/vs/workbench/browser/parts/sidebar/sidebarPart.ts
 index bb6e12239a04..01cac69800d3 100644
 --- a/src/vs/workbench/browser/parts/sidebar/sidebarPart.ts

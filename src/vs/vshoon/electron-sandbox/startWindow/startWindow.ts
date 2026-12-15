@@ -67,15 +67,36 @@ const projectButtons = new Map<string, IProjectButtons>();
 
 let projects: readonly IRecentProject[] = [];
 let pendingRequests = 0;
+let isOpening = false;
+let openingButton: HTMLButtonElement | undefined;
+
+function setOpening(active: boolean, button?: HTMLButtonElement, message?: string): void {
+	isOpening = active;
+	document.body.classList.toggle('is-opening', active);
+	openingButton?.classList.remove('is-opening');
+	openingButton = active ? button : undefined;
+	openingButton?.classList.add('is-opening');
+	if (active) {
+		list.setAttribute('aria-busy', 'true');
+		if (message) {
+			statusLine.textContent = message;
+		}
+	} else if (pendingRequests === 0) {
+		list.setAttribute('aria-busy', 'false');
+		statusLine.textContent = '';
+	}
+}
 
 /**
  * The main process owns every decision. The renderer sends one of the enumerated requests and
  * renders whatever model comes back; it never resolves a path or opens anything itself.
  */
-async function request(body: { type: string; id?: string }, focusTarget?: FocusTarget, announcement?: string): Promise<void> {
+async function request(body: { type: string; id?: string }, focusTarget?: FocusTarget, announcement?: string): Promise<IResponse | undefined> {
 	pendingRequests++;
 	list.setAttribute('aria-busy', 'true');
-	statusLine.textContent = '';
+	if (!isOpening) {
+		statusLine.textContent = '';
+	}
 
 	try {
 		const response = await globals.ipcRenderer.invoke(CHANNEL, body) as IResponse;
@@ -88,17 +109,39 @@ async function request(body: { type: string; id?: string }, focusTarget?: FocusT
 		if (announcement) {
 			statusLine.textContent = announcement;
 		}
+
+		return response;
 	} catch (error) {
+		setOpening(false);
 		statusLine.textContent = localize('vshoonStartWindow.requestFailed', "The request could not be completed.");
 		if (focusTarget?.kind === 'initial') {
 			restoreFocus(focusTarget);
 		}
 		console.error(error);
+		return undefined;
 	} finally {
 		pendingRequests--;
-		if (pendingRequests === 0) {
+		if (pendingRequests === 0 && !isOpening) {
 			list.setAttribute('aria-busy', 'false');
 		}
+	}
+}
+
+async function openAction(
+	body: { type: string; id?: string },
+	button?: HTMLButtonElement,
+	openingMessage?: string,
+	focusTarget?: FocusTarget
+): Promise<void> {
+	if (isOpening) {
+		return;
+	}
+	setOpening(true, button, openingMessage);
+	const response = await request(body, focusTarget);
+	if (!response?.opened) {
+		setOpening(false);
+	} else if (!openingMessage) {
+		statusLine.textContent = localize('vshoonStartWindow.openingWindow', "Opening window...");
 	}
 }
 
@@ -110,7 +153,7 @@ async function request(body: { type: string; id?: string }, focusTarget?: FocusT
  * rendering. A development build keeps the English fallback in the call and only picks up the
  * display language here.
  */
-async function initializeNls(): Promise<void> {
+async function initializeNls(): Promise<readonly IRecentProject[] | undefined> {
 	try {
 		const response = await globals.ipcRenderer.invoke(CHANNEL, { type: 'configuration' }) as IResponse;
 		if (response.nls) {
@@ -121,8 +164,11 @@ async function initializeNls(): Promise<void> {
 		if (response.theme) {
 			applyTheme(response.theme);
 		}
+
+		return response.projects;
 	} catch (error) {
 		console.error(error); // the English fallbacks in a development build still render
+		return undefined;
 	}
 }
 
@@ -193,7 +239,11 @@ function renderProject(project: IRecentProject): HTMLLIElement {
 	open.className = 'recent-open';
 	open.dataset.projectId = project.id;
 	open.setAttribute('aria-keyshortcuts', 'ArrowUp ArrowDown Home End');
-	open.addEventListener('click', () => request({ type: 'openRecent', id: project.id }));
+	open.addEventListener('click', () => openAction(
+		{ type: 'openRecent', id: project.id },
+		open,
+		localize('vshoonStartWindow.openingProject', "Opening {0}...", project.name)
+	));
 
 	const projectIcon = document.createElement('span');
 	projectIcon.className = 'project-icon';
@@ -221,13 +271,18 @@ function renderProject(project: IRecentProject): HTMLLIElement {
 			? localize('vshoonStartWindow.unpinProject', "Unpin {0}", project.name)
 			: localize('vshoonStartWindow.pinProject', "Pin {0}", project.name),
 		project.pinned ? icons.pinned : icons.pin,
-		() => request(
-			{ type: 'togglePin', id: project.id },
-			{ kind: 'project', id: project.id, action: 'pin' },
-			project.pinned
-				? localize('vshoonStartWindow.projectUnpinned', "{0} was unpinned.", project.name)
-				: localize('vshoonStartWindow.projectPinned', "{0} was pinned.", project.name)
-		)
+		() => {
+			if (isOpening) {
+				return;
+			}
+			void request(
+				{ type: 'togglePin', id: project.id },
+				{ kind: 'project', id: project.id, action: 'pin' },
+				project.pinned
+					? localize('vshoonStartWindow.projectUnpinned', "{0} was unpinned.", project.name)
+					: localize('vshoonStartWindow.projectPinned', "{0} was pinned.", project.name)
+			);
+		}
 	);
 
 	const focusAfterRemoval = getVShoonProjectFocusAfterRemoval(projects.map(candidate => candidate.id), project.id);
@@ -235,13 +290,18 @@ function renderProject(project: IRecentProject): HTMLLIElement {
 		'remove',
 		localize('vshoonStartWindow.removeProject', "Remove {0} from Recent Projects", project.name),
 		icons.closeCompact,
-		() => request(
-			{ type: 'removeRecent', id: project.id },
-			focusAfterRemoval
-				? { kind: 'project', id: focusAfterRemoval, action: 'open' }
-				: { kind: 'element', id: 'open-folder' },
-			localize('vshoonStartWindow.projectRemoved', "{0} was removed from Recent Projects.", project.name)
-		)
+		() => {
+			if (isOpening) {
+				return;
+			}
+			void request(
+				{ type: 'removeRecent', id: project.id },
+				focusAfterRemoval
+					? { kind: 'project', id: focusAfterRemoval, action: 'open' }
+					: { kind: 'element', id: 'open-folder' },
+				localize('vshoonStartWindow.projectRemoved', "{0} was removed from Recent Projects.", project.name)
+			);
+		}
 	);
 
 	item.append(open, pin, remove);
@@ -289,13 +349,13 @@ function describeProject(project: IRecentProject): string {
 	return localize('vshoonStartWindow.openProjectDescription', "Open {0} {1}, {2}{3}{4}", project.name, kind, project.location, remote, pinned);
 }
 
-function restoreFocus(target: FocusTarget | undefined): void {
+function restoreFocus(target: FocusTarget | undefined, forceInitial = false): void {
 	if (!target) {
 		return;
 	}
 
 	if (target.kind === 'initial') {
-		if (document.activeElement !== document.body && document.activeElement !== document.documentElement) {
+		if (!forceInitial && document.activeElement !== document.body && document.activeElement !== document.documentElement) {
 			return;
 		}
 
@@ -327,15 +387,59 @@ list.addEventListener('keydown', event => {
 	projectButtons.get(projects[nextIndex].id)?.open.focus();
 });
 
-document.getElementById('open-folder')?.addEventListener('click', () => request({ type: 'chooseFolder' }, { kind: 'element', id: 'open-folder' }));
-document.getElementById('open-workspace')?.addEventListener('click', () => request({ type: 'chooseWorkspace' }, { kind: 'element', id: 'open-workspace' }));
-document.getElementById('open-empty')?.addEventListener('click', () => request({ type: 'openEmpty' }));
-document.getElementById('quit')?.addEventListener('click', () => request({ type: 'quit' }));
+document.getElementById('open-folder')?.addEventListener('click', event => openAction(
+	{ type: 'chooseFolder' },
+	event.currentTarget instanceof HTMLButtonElement ? event.currentTarget : undefined,
+	undefined,
+	{ kind: 'element', id: 'open-folder' }
+));
+document.getElementById('open-workspace')?.addEventListener('click', event => openAction(
+	{ type: 'chooseWorkspace' },
+	event.currentTarget instanceof HTMLButtonElement ? event.currentTarget : undefined,
+	undefined,
+	{ kind: 'element', id: 'open-workspace' }
+));
+document.getElementById('open-empty')?.addEventListener('click', event => openAction(
+	{ type: 'openEmpty' },
+	event.currentTarget instanceof HTMLButtonElement ? event.currentTarget : undefined,
+	localize('vshoonStartWindow.openingWindow', "Opening window...")
+));
+document.getElementById('quit')?.addEventListener('click', () => {
+	if (!isOpening) {
+		void request({ type: 'quit' });
+	}
+});
+
+window.addEventListener('vshoon:startWindowRefresh', event => {
+	setOpening(false);
+	const detail = (event as CustomEvent<IResponse | undefined>).detail;
+	if (!detail) {
+		return;
+	}
+	if (detail.theme) {
+		applyTheme(detail.theme);
+	}
+	if (detail.projects) {
+		projects = detail.projects;
+		statusLine.textContent = '';
+		render();
+		list.setAttribute('aria-busy', 'false');
+		restoreFocus({ kind: 'initial' }, true);
+	}
+});
 
 start();
 
 async function start(): Promise<void> {
-	await initializeNls();
+	const prefetchedProjects = await initializeNls();
 	initializeLabels();
+	if (prefetchedProjects) {
+		projects = prefetchedProjects;
+		statusLine.textContent = '';
+		render();
+		list.setAttribute('aria-busy', 'false');
+		restoreFocus({ kind: 'initial' });
+		return;
+	}
 	await request({ type: 'projects' }, { kind: 'initial' });
 }

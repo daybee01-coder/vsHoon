@@ -125,10 +125,16 @@ export class VShoonEditorTabFilter extends Disposable {
 	readonly onDidChange: Event<void> = this._onDidChange.event;
 
 	private _filter: VShoonEditorTabFilterValue = 'all';
+	private _lastNonVsmmFilter: VShoonEditorTabFilterValue = 'all';
 	private _vsmmNotesRoot: string | undefined;
 
 	get filter(): VShoonEditorTabFilterValue {
 		return this._filter;
+	}
+
+	/** Hides the top editor tab bar while the VSMM notes view is active. */
+	get hidesTabBar(): boolean {
+		return this._filter === 'vsmm';
 	}
 
 	get vsmmNotesRoot(): string | undefined {
@@ -144,6 +150,9 @@ export class VShoonEditorTabFilter extends Disposable {
 	}
 
 	setFilter(filter: VShoonEditorTabFilterValue): void {
+		if (filter !== 'vsmm') {
+			this._lastNonVsmmFilter = filter;
+		}
 		if (this._filter !== filter) {
 			this._filter = filter;
 			this._onDidChange.fire();
@@ -161,11 +170,13 @@ export class VShoonEditorTabFilter extends Disposable {
 		}
 	}
 
-	/** Shows the editor tab group that goes with a side bar view container, if it has one. */
+	/** Shows the editor tab group that goes with a side bar view container, restoring tabs when leaving VSMM. */
 	showForViewContainer(viewContainerId: string): void {
 		const kind = VIEW_CONTAINER_TAB_KINDS.get(viewContainerId);
 		if (kind) {
 			this.setFilter(kind);
+		} else if (this._filter === 'vsmm') {
+			this.setFilter(this._lastNonVsmmFilter);
 		}
 	}
 }

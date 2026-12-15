@@ -25,6 +25,8 @@
 			"vshoonStartWindow.projectPinned": "{0}을(를) 고정했습니다.",
 			"vshoonStartWindow.projectUnpinned": "{0}의 고정을 해제했습니다.",
 			"vshoonStartWindow.projectRemoved": "최근 프로젝트에서 {0}을(를) 제거했습니다.",
+			"vshoonStartWindow.openingProject": "{0} 여는 중...",
+			"vshoonStartWindow.openingWindow": "창 여는 중...",
 			"vshoonStartWindow.requestFailed": "요청을 완료하지 못했습니다."
 		},
 		"vs/vshoon/browser/uiExtensionPoint": {

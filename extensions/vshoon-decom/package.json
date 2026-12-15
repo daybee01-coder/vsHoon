@@ -13,7 +13,7 @@
     "Other"
   ],
   "activationEvents": [
-	"*",
+    "onStartupFinished",
     "onCommand:decom.resolveExplorerJar",
     "onLanguage:java"
   ],

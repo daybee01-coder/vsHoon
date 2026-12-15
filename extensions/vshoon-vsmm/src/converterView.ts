@@ -16,16 +16,34 @@ export interface ConverterHost {
 	readonly saveTextNote: (text: string) => Promise<void>;
 }
 
-export class ConverterView {
+export class ConverterView implements vscode.Disposable {
+	private panel: vscode.WebviewPanel | undefined;
+	private panelDisposables: vscode.Disposable | undefined;
+
 	constructor(private readonly extensionUri: vscode.Uri, private readonly host: ConverterHost) { }
 
+	dispose(): void {
+		const panel = this.panel;
+		this.panel = undefined;
+		this.panelDisposables?.dispose();
+		this.panelDisposables = undefined;
+		panel?.dispose();
+	}
+
 	open(): void {
+		if (this.panel) {
+			this.panel.reveal(this.panel.viewColumn ?? vscode.ViewColumn.Active);
+			void this.panel.webview.postMessage({ type: 'init', hasFolder: this.host.hasFolder() } satisfies ConverterResponse);
+			return;
+		}
+
 		const panel = vscode.window.createWebviewPanel(
 			converterViewType,
 			vscode.l10n.t("Template Converter"),
 			vscode.ViewColumn.Active,
 			{ retainContextWhenHidden: true }
 		);
+		this.panel = panel;
 		const send = (message: ConverterResponse) => {
 			void panel.webview.postMessage(message);
 		};
@@ -63,7 +81,12 @@ export class ConverterView {
 		const dispose = panel.onDidDispose(() => {
 			messages.dispose();
 			dispose.dispose();
+			if (this.panel === panel) {
+				this.panel = undefined;
+				this.panelDisposables = undefined;
+			}
 		});
+		this.panelDisposables = vscode.Disposable.from(messages, dispose);
 		configureWebview(panel.webview, this.extensionUri, 'converter', {
 			title: vscode.l10n.t("Template Converter"),
 			sourceTemplate: vscode.l10n.t("Source Template"),

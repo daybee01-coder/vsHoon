@@ -64,4 +64,36 @@ suite('VShoon Editor Tab Filter', () => {
 
 		assert.deepStrictEqual(filters, ['ssh', 'ssh', 'sql', 'vsmm', 'main']);
 	});
+
+	test('hides the top editor tab bar only while VSMM is active and restores it on other views or non-VSMM editors', () => {
+		const filter = store.add(new VShoonEditorTabFilter());
+		filter.setVsmmNotesRoot('/notes');
+
+		const states: Array<{ filter: string; hidesTabBar: boolean }> = [];
+		const record = () => states.push({ filter: filter.filter, hidesTabBar: filter.hidesTabBar });
+
+		record();
+		filter.showForViewContainer('workbench.view.explorer');
+		record();
+		filter.showForViewContainer('workbench.view.extension.vshoon-vsmm');
+		record();
+		filter.reveal(vsmmNote);
+		record();
+		filter.showForViewContainer('workbench.view.scm');
+		record();
+		filter.showForViewContainer('workbench.view.extension.vshoon-vsmm');
+		record();
+		filter.reveal(javaFile);
+		record();
+
+		assert.deepStrictEqual(states, [
+			{ filter: 'all', hidesTabBar: false },
+			{ filter: 'main', hidesTabBar: false },
+			{ filter: 'vsmm', hidesTabBar: true },
+			{ filter: 'vsmm', hidesTabBar: true },
+			{ filter: 'main', hidesTabBar: false },
+			{ filter: 'vsmm', hidesTabBar: true },
+			{ filter: 'main', hidesTabBar: false }
+		]);
+	});
 });

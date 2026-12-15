@@ -1,17 +1,136 @@
+diff --git a/src/vs/platform/windows/electron-main/windowImpl.ts b/src/vs/platform/windows/electron-main/windowImpl.ts
+index 94aee9da9765..d496dca33369 100644
+--- a/src/vs/platform/windows/electron-main/windowImpl.ts
++++ b/src/vs/platform/windows/electron-main/windowImpl.ts
+@@ -53,6 +53,7 @@ export interface IWindowCreationOptions {
+ 	readonly extensionDevelopmentPath?: string[];
+ 	readonly isExtensionTestHost?: boolean;
+ 	readonly isSessionsWindow?: boolean;
++	readonly vshoonDeferShow?: boolean;
+ }
+ 
+ interface ITouchBarSegment extends electron.SegmentedControlSegment {
+@@ -724,6 +725,8 @@ export class CodeWindow extends BaseWindow implements ICodeWindow {
+ 	private readonly jsCallStackEffectiveSampleCount: number;
+ 	private readonly jsCallStackCollector: Delayer<void>;
+ 	private readonly jsCallStackCollectorStopScheduler: RunOnceScheduler;
++	private deferredShowState: { state: IWindowState; hasMultipleDisplays: boolean | undefined; restoreBackgroundThrottling: boolean } | undefined;
++	private deferredShowFallback: RunOnceScheduler | undefined;
+ 
+ 	constructor(
+ 		config: IWindowCreationOptions,
+@@ -764,11 +767,15 @@ export class CodeWindow extends BaseWindow implements ICodeWindow {
+ 				additionalArguments: [`--vscode-window-config=${this.configObjectUrl.resource.toString()}`],
+ 				v8CacheOptions: this.environmentMainService.useCodeCache ? 'bypassHeatCheck' : 'none'
+ 			};
+-			if (config.isSessionsWindow) {
+-				webPreferences.backgroundThrottling = false; // keep agents window responsive when in background
++			const deferShow = config.vshoonDeferShow === true;
++			if (config.isSessionsWindow || deferShow) {
++				webPreferences.backgroundThrottling = false; // keep agents window or hidden-loading window responsive
+ 			}
+ 
+ 			const options = instantiationService.invokeFunction(defaultBrowserWindowOptions, this.windowState, undefined, webPreferences);
++			if (deferShow) {
++				options.show = false;
++			}
+ 
+ 			// Create the browser window
+ 			mark('code/willCreateCodeBrowserWindow');
+@@ -779,7 +786,18 @@ export class CodeWindow extends BaseWindow implements ICodeWindow {
+ 			this.setWin(this._win, options);
+ 
+ 			// Apply some state after window creation
+-			this.applyState(this.windowState, hasMultipleDisplays);
++			if (deferShow) {
++				// Keep the new window hidden until the workbench layout is ready so the user never sees a blank white flash.
++				this.deferredShowState = {
++					state: this.windowState,
++					hasMultipleDisplays,
++					restoreBackgroundThrottling: !config.isSessionsWindow
++				};
++				this.deferredShowFallback = this._register(new RunOnceScheduler(() => this.revealDeferredWindow(), 6000));
++				this.deferredShowFallback.schedule();
++			} else {
++				this.applyState(this.windowState, hasMultipleDisplays);
++			}
+ 
+ 			this._lastFocusTime = Date.now(); // since we show directly, we need to set the last focus time too
+ 		}
+@@ -816,9 +834,41 @@ export class CodeWindow extends BaseWindow implements ICodeWindow {
+ 
+ 	private readyState = ReadyState.NONE;
+ 
++	private revealDeferredWindow(): void {
++		const deferred = this.deferredShowState;
++		if (!deferred) {
++			return;
++		}
++		this.deferredShowState = undefined;
++		this.deferredShowFallback?.cancel();
++
++		if (!this._win || this._win.isDestroyed()) {
++			return;
++		}
++
++		if (deferred.restoreBackgroundThrottling) {
++			this._win.webContents.setBackgroundThrottling(true);
++		}
++
++		this.applyState(deferred.state, deferred.hasMultipleDisplays);
++		if (!this._win.isVisible() && !this._win.isMinimized()) {
++			this._win.show();
++		}
++		this._win.focus();
++		this._win.webContents.focus();
++		this._lastFocusTime = Date.now();
++	}
++
++	override focus(options?: { mode: FocusMode }): void {
++		this.revealDeferredWindow();
++		super.focus(options);
++	}
++
+ 	setReady(): void {
+ 		this.logService.trace(`window#load: window reported ready (id: ${this._id})`);
+ 
++		this.revealDeferredWindow();
++
+ 		this.readyState = ReadyState.READY;
+ 
+ 		// inform all waiting promises that we are ready now
+@@ -951,6 +1001,7 @@ export class CodeWindow extends BaseWindow implements ICodeWindow {
+ 
+ 		switch (type) {
+ 			case WindowError.PROCESS_GONE:
++				this.revealDeferredWindow();
+ 				this.logService.error(`CodeWindow: renderer process gone (reason: ${details?.reason || '<unknown>'}, code: ${details?.exitCode || '<unknown>'})`);
+ 				break;
+ 			case WindowError.UNRESPONSIVE:
+@@ -960,6 +1011,7 @@ export class CodeWindow extends BaseWindow implements ICodeWindow {
+ 				this.logService.error('CodeWindow: recovered from unresponsive');
+ 				break;
+ 			case WindowError.LOAD:
++				this.revealDeferredWindow();
+ 				this.logService.error(`CodeWindow: failed to load (reason: ${details?.reason || '<unknown>'}, code: ${details?.exitCode || '<unknown>'})`);
+ 				break;
+ 		}
 diff --git a/src/vs/platform/windows/electron-main/windows.ts b/src/vs/platform/windows/electron-main/windows.ts
-index 7c4f02efdfa3..6dca7c9b7646 100644
+index 7c4f02efdfa3..3178f7662a73 100644
 --- a/src/vs/platform/windows/electron-main/windows.ts
 +++ b/src/vs/platform/windows/electron-main/windows.ts
-@@ -89,6 +89,8 @@ export const enum OpenContext {
+@@ -89,6 +89,10 @@ export const enum OpenContext {
  export interface IBaseOpenConfiguration {
  	readonly context: OpenContext;
  	readonly contextWindowId?: number;
 +	/** VShoon launcher: display on which to create the Workbench window. */
 +	readonly vshoonDisplayId?: number;
++	/** VShoon launcher: keep the new Workbench window hidden until it reports ready to avoid a blank flash. */
++	readonly vshoonDeferShow?: boolean;
  }
  
  export interface IOpenConfiguration extends IBaseOpenConfiguration {
-@@ -98,6 +100,8 @@ export interface IOpenConfiguration extends IBaseOpenConfiguration {
+@@ -98,6 +102,8 @@ export interface IOpenConfiguration extends IBaseOpenConfiguration {
  	readonly waitMarkerFileURI?: URI;
  	readonly preferNewWindow?: boolean;
  	readonly forceNewWindow?: boolean;
@@ -21,18 +140,19 @@ index 7c4f02efdfa3..6dca7c9b7646 100644
  	readonly forceReuseWindow?: boolean;
  	readonly forceEmpty?: boolean;
 diff --git a/src/vs/platform/windows/electron-main/windowsMainService.ts b/src/vs/platform/windows/electron-main/windowsMainService.ts
-index d8428b529b26..79ae0ba21976 100644
+index d8428b529b26..150b302e0515 100644
 --- a/src/vs/platform/windows/electron-main/windowsMainService.ts
 +++ b/src/vs/platform/windows/electron-main/windowsMainService.ts
-@@ -67,6 +67,7 @@ type RestoreWindowsSetting = 'preserve' | 'all' | 'folders' | 'one' | 'none';
+@@ -67,6 +67,8 @@ type RestoreWindowsSetting = 'preserve' | 'all' | 'folders' | 'one' | 'none';
  interface IOpenBrowserWindowOptions {
  	readonly userEnv?: IProcessEnvironment;
  	readonly cli?: NativeParsedArgs;
 +	readonly vshoonDisplayId?: number;
++	readonly vshoonDeferShow?: boolean;
  
  	readonly workspace?: IWorkspaceIdentifier | ISingleFolderWorkspaceIdentifier;
  
-@@ -642,7 +643,7 @@ export class WindowsMainService extends Disposable implements IWindowsMainServic
+@@ -642,7 +644,7 @@ export class WindowsMainService extends Disposable implements IWindowsMainServic
  		if (allWorkspacesToOpen.length > 0) {
  
  			// Check for existing instances
@@ -41,7 +161,7 @@ index d8428b529b26..79ae0ba21976 100644
  			if (windowsOnWorkspace.length > 0) {
  				const windowOnWorkspace = windowsOnWorkspace[0];
  				const filesToOpenInWindow = isEqualAuthority(filesToOpen?.remoteAuthority, windowOnWorkspace.remoteAuthority) ? filesToOpen : undefined;
-@@ -674,7 +675,7 @@ export class WindowsMainService extends Disposable implements IWindowsMainServic
+@@ -674,7 +676,7 @@ export class WindowsMainService extends Disposable implements IWindowsMainServic
  		if (allFoldersToOpen.length > 0) {
  
  			// Check for existing instances
@@ -50,23 +170,25 @@ index d8428b529b26..79ae0ba21976 100644
  			if (windowsOnFolderPath.length > 0) {
  				const windowOnFolderPath = windowsOnFolderPath[0];
  				const filesToOpenInWindow = isEqualAuthority(filesToOpen?.remoteAuthority, windowOnFolderPath.remoteAuthority) ? filesToOpen : undefined;
-@@ -788,6 +789,7 @@ export class WindowsMainService extends Disposable implements IWindowsMainServic
+@@ -788,6 +790,8 @@ export class WindowsMainService extends Disposable implements IWindowsMainServic
  		return this.openInBrowserWindow({
  			userEnv: openConfig.userEnv,
  			cli: openConfig.cli,
 +			vshoonDisplayId: openConfig.vshoonDisplayId,
++			vshoonDeferShow: openConfig.vshoonDeferShow,
  			initialStartup: openConfig.initialStartup,
  			remoteAuthority,
  			forceNewWindow: resolved.forceNewWindow,
-@@ -813,6 +815,7 @@ export class WindowsMainService extends Disposable implements IWindowsMainServic
+@@ -813,6 +817,8 @@ export class WindowsMainService extends Disposable implements IWindowsMainServic
  			workspace: folderOrWorkspace.workspace,
  			userEnv: openConfig.userEnv,
  			cli: openConfig.cli,
 +			vshoonDisplayId: openConfig.vshoonDisplayId,
++			vshoonDeferShow: openConfig.vshoonDeferShow,
  			initialStartup: openConfig.initialStartup,
  			remoteAuthority: folderOrWorkspace.remoteAuthority,
  			forceNewWindow,
-@@ -1602,7 +1605,7 @@ export class WindowsMainService extends Disposable implements IWindowsMainServic
+@@ -1602,7 +1608,7 @@ export class WindowsMainService extends Disposable implements IWindowsMainServic
  
  		// New window
  		if (!window) {
@@ -75,6 +197,16 @@ index d8428b529b26..79ae0ba21976 100644
  
  			// Create the window
  			mark('code/willCreateCodeWindow');
+@@ -1610,7 +1616,8 @@ export class WindowsMainService extends Disposable implements IWindowsMainServic
+ 				state,
+ 				extensionDevelopmentPath: configuration.extensionDevelopmentPath,
+ 				isExtensionTestHost: !!configuration.extensionTestsPath,
+-				isSessionsWindow: configuration.isSessionsWindow
++				isSessionsWindow: configuration.isSessionsWindow,
++				vshoonDeferShow: options.vshoonDeferShow
+ 			});
+ 			mark('code/didCreateCodeWindow');
+ 
 diff --git a/src/vs/platform/windows/electron-main/windowsStateHandler.ts b/src/vs/platform/windows/electron-main/windowsStateHandler.ts
 index 0336fb4be72a..01dbf53802a7 100644
 --- a/src/vs/platform/windows/electron-main/windowsStateHandler.ts

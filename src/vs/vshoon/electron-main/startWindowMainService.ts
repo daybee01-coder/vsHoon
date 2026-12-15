@@ -14,7 +14,7 @@ import { IConfigurationService } from '../../platform/configuration/common/confi
 import { IDialogMainService } from '../../platform/dialogs/electron-main/dialogMainService.js';
 import { IEnvironmentMainService } from '../../platform/environment/electron-main/environmentMainService.js';
 import { createDecorator } from '../../platform/instantiation/common/instantiation.js';
-import { ILifecycleMainService } from '../../platform/lifecycle/electron-main/lifecycleMainService.js';
+import { ILifecycleMainService, LifecycleMainPhase } from '../../platform/lifecycle/electron-main/lifecycleMainService.js';
 import { ILogService } from '../../platform/log/common/log.js';
 import { IStateService } from '../../platform/state/node/state.js';
 import { IThemeMainService } from '../../platform/theme/electron-main/themeMainService.js';
@@ -24,7 +24,7 @@ import { IWindowsMainService, OpenContext } from '../../platform/windows/electro
 import { isRecentFolder } from '../../platform/workspaces/common/workspaces.js';
 import { IWorkspacesHistoryMainService } from '../../platform/workspaces/electron-main/workspacesHistoryMainService.js';
 import { IVShoonRecentProject, IVShoonRecentProjectInput, prunePinnedProjects, toggleVShoonPinnedProject, toVShoonRecentProjects } from '../common/recentProjects.js';
-import { buildVShoonStartWindowThemeCss, getDefaultStartWindowBackground, getDefaultStartWindowForeground, IVShoonStartWindowTheme, resolveVShoonStartWindowTheme, sanitizeVShoonStartWindowTheme, toOpaqueHexColor } from '../common/startWindowTheme.js';
+import { areVShoonStartWindowThemesEqual, buildVShoonStartWindowThemeCss, getDefaultStartWindowBackground, getDefaultStartWindowForeground, IVShoonStartWindowTheme, resolveVShoonStartWindowTheme, sanitizeVShoonStartWindowTheme, toOpaqueHexColor } from '../common/startWindowTheme.js';
 
 const START_WINDOW_CHANNEL = 'vscode:vshoonStartWindow';
 const PINNED_PROJECTS_KEY = 'vshoon.startWindow.pinnedProjects';
@@ -157,14 +157,17 @@ export class VShoonStartWindowMainService extends Disposable implements IVShoonS
 	declare readonly _serviceBrand: undefined;
 
 	private readonly windowDisposables = this._register(new DisposableStore());
+	private readonly releaseDisposables = this._register(new DisposableStore());
 
 	private window: BrowserWindow | undefined;
-	private state: 'closed' | 'showing' | 'released' = 'closed';
-	private releaseHandle: Timeout | undefined;
+	private state: 'closed' | 'showing' | 'released' | 'parked' = 'closed';
 	private quitWhenClosed = true;
+	private isShuttingDown = false;
 	private currentTheme: IVShoonStartWindowTheme | undefined;
 	private insertedThemeCssKey: string | undefined;
 	private sourceProfileName: string | undefined;
+	private prefetchedProjects: Promise<readonly IVShoonRecentProject[] | undefined> | undefined;
+	private themeRefreshGeneration = 0;
 
 	/** The model the renderer currently shows, and the only ids an action may name. */
 	private projects: readonly IVShoonRecentProject[] = [];
@@ -181,6 +184,30 @@ export class VShoonStartWindowMainService extends Disposable implements IVShoonS
 		@ILifecycleMainService private readonly lifecycleMainService: ILifecycleMainService
 	) {
 		super();
+
+		this._register(this.windowsMainService.onDidChangeWindowsCount(e => {
+			if (e.newCount === 0 && this.state === 'parked') {
+				this.disposeWindow();
+			}
+		}));
+		this._register(this.lifecycleMainService.onBeforeShutdown(() => {
+			this.isShuttingDown = true;
+			if (this.state === 'parked') {
+				this.disposeWindow();
+			}
+		}));
+		this._register(this.lifecycleMainService.onWillShutdown(() => {
+			this.isShuttingDown = true;
+			this.disposeWindow();
+		}));
+		const onBeforeQuit = () => {
+			this.isShuttingDown = true;
+			if (this.state === 'parked') {
+				this.disposeWindow();
+			}
+		};
+		app.on('before-quit', onBeforeQuit);
+		this._register(toDisposable(() => app.removeListener('before-quit', onBeforeQuit)));
 	}
 
 	get ownsLaunch(): boolean {
@@ -189,44 +216,50 @@ export class VShoonStartWindowMainService extends Disposable implements IVShoonS
 
 	async show(options?: IVShoonStartWindowOptions): Promise<boolean> {
 		const source = this.resolveSourceWindow(options?.sourceWindowId);
-		if (this.state !== 'closed') {
-			if (this.state === 'showing') {
-				const refreshed = await this.resolveTheme(source);
-				await this.applyThemeToOpenWindow(refreshed);
-				this.focus();
+		if (this.state === 'showing') {
+			void this.refreshLiveThemeInBackground(source);
+			this.focus();
 
-				return true;
-			}
-
+			return true;
+		}
+		if (this.state === 'released') {
 			return false;
+		}
+
+		if (this.state === 'parked' && this.window && !this.window.isDestroyed()) {
+			return this.showParkedWindow(source, options);
+		}
+		if (this.state === 'parked') {
+			this.disposeWindow();
 		}
 
 		this.state = 'showing';
 		this.quitWhenClosed = options?.quitWhenClosed !== false;
 		this.sourceProfileName = source?.profile && !source.profile.isDefault ? source.profile.name : undefined;
-		const theme = this.currentTheme = await this.resolveTheme(source);
+
+		// Resolve cached/splash theme synchronously so BrowserWindow creation never blocks on a busy Workbench renderer.
+		const theme = this.currentTheme = this.getFallbackTheme();
 		const defaultBg = getDefaultStartWindowBackground(theme.baseTheme);
 		const defaultFg = getDefaultStartWindowForeground(theme.baseTheme);
 		const windowBg = toOpaqueHexColor(theme.background, defaultBg);
 		const titleBarBg = toOpaqueHexColor(theme.colors?.titleBarBackground ?? theme.background, windowBg);
 		const titleBarFg = toOpaqueHexColor(theme.colors?.titleBarForeground ?? theme.foreground, defaultFg);
 
-		const previousDisplayId = this.stateService.getItem<number>(DISPLAY_KEY);
-		const display = source?.win && !source.win.isDestroyed()
-			? screen.getDisplayMatching(source.getBounds())
-			: screen.getAllDisplays().find(candidate => candidate.id === previousDisplayId) ?? screen.getPrimaryDisplay();
-		const { x, y, width: availableWidth, height: availableHeight } = display.workArea;
-		const width = Math.min(720, availableWidth);
-		const height = Math.min(520, availableHeight);
+		// Once application storage is ready, prefetch recent projects in parallel with renderer startup.
+		this.prefetchedProjects = this.lifecycleMainService.phase >= LifecycleMainPhase.AfterWindowOpen
+			? this.loadProjects().catch(() => undefined)
+			: undefined;
+
+		const bounds = this.computeBounds(source);
 
 		const window = this.window = new BrowserWindow({
 			title: 'vs Hoon',
-			x: x + Math.round((availableWidth - width) / 2),
-			y: y + Math.round((availableHeight - height) / 2),
-			width,
-			height,
-			minWidth: Math.min(560, width),
-			minHeight: Math.min(400, height),
+			x: bounds.x,
+			y: bounds.y,
+			width: bounds.width,
+			height: bounds.height,
+			minWidth: Math.min(560, bounds.width),
+			minHeight: Math.min(400, bounds.height),
 			show: false,
 			autoHideMenuBar: true,
 			backgroundColor: windowBg,
@@ -276,18 +309,32 @@ export class VShoonStartWindowMainService extends Disposable implements IVShoonS
 		validatedIpcMain.handle(START_WINDOW_CHANNEL, onRequest);
 		this.windowDisposables.add(toDisposable(() => validatedIpcMain.removeHandler(START_WINDOW_CHANNEL)));
 
-		const rememberDisplay = () => {
-			const displayId = this.getDisplayId();
-			if (displayId !== undefined && this.stateService.getItem<number>(DISPLAY_KEY) !== displayId) {
-				this.stateService.setItem(DISPLAY_KEY, displayId);
+		window.on('move', () => {
+			if (this.state === 'showing') {
+				this.rememberDisplay();
 			}
-		};
-		window.on('move', rememberDisplay);
+		});
+		window.on('close', event => {
+			if (this.state === 'released') {
+				event.preventDefault();
+				window.hide();
+				return;
+			}
+			if (this.state === 'showing' && this.canParkWindow()) {
+				event.preventDefault();
+				this.parkWindow();
+			}
+		});
 		window.once('ready-to-show', () => {
-			window.show();
-			rememberDisplay();
+			if (this.state === 'showing' && !window.isDestroyed()) {
+				window.show();
+				this.rememberDisplay();
+			}
 		});
 		window.once('closed', () => this.onClosed());
+
+		// Capture the live Workbench theme in parallel while Chromium boots the start window renderer.
+		void this.refreshLiveThemeInBackground(source);
 
 		try {
 			await window.loadURL(FileAccess.asBrowserUri('vs/vshoon/electron-sandbox/startWindow/startWindow.html').toString(true));
@@ -300,13 +347,103 @@ export class VShoonStartWindowMainService extends Disposable implements IVShoonS
 			}
 
 			this.logService.error('vshoon#startWindow: failed to load', error);
-			this.windowDisposables.clear();
-			this.state = 'closed';
+			this.disposeWindow();
 
 			throw error;
 		}
 
 		return true;
+	}
+
+	private async showParkedWindow(source: ICodeWindow | undefined, options?: IVShoonStartWindowOptions): Promise<boolean> {
+		const window = this.window;
+		if (!window || window.isDestroyed()) {
+			return false;
+		}
+
+		this.state = 'showing';
+		this.quitWhenClosed = options?.quitWhenClosed !== false;
+		this.sourceProfileName = source?.profile && !source.profile.isDefault ? source.profile.name : undefined;
+
+		const projectsPromise = this.loadProjects();
+		const bounds = this.computeBounds(source);
+		if (window.isMinimized()) {
+			window.restore();
+		}
+		window.setBounds(bounds);
+
+		const fallbackTheme = this.getFallbackTheme();
+		if (!areVShoonStartWindowThemesEqual(this.currentTheme, fallbackTheme)) {
+			await this.applyThemeToOpenWindow(fallbackTheme);
+		}
+		void this.refreshLiveThemeInBackground(source);
+
+		const projects = await projectsPromise;
+		if (this.state !== 'showing' || window.isDestroyed()) {
+			return false;
+		}
+
+		await this.pushRefreshToRenderer(window, projects, this.currentTheme);
+		if (this.state !== 'showing' || window.isDestroyed()) {
+			return false;
+		}
+
+		this.focus();
+		this.rememberDisplay();
+
+		return true;
+	}
+
+	private computeBounds(source?: ICodeWindow): { x: number; y: number; width: number; height: number } {
+		const previousDisplayId = this.stateService.getItem<number>(DISPLAY_KEY);
+		const display = source?.win && !source.win.isDestroyed()
+			? screen.getDisplayMatching(source.getBounds())
+			: screen.getAllDisplays().find(candidate => candidate.id === previousDisplayId) ?? screen.getPrimaryDisplay();
+		const { x, y, width: availableWidth, height: availableHeight } = display.workArea;
+		const width = Math.min(720, availableWidth);
+		const height = Math.min(520, availableHeight);
+		return {
+			x: x + Math.round((availableWidth - width) / 2),
+			y: y + Math.round((availableHeight - height) / 2),
+			width,
+			height
+		};
+	}
+
+	private rememberDisplay(): void {
+		const displayId = this.getDisplayId();
+		if (displayId !== undefined && this.stateService.getItem<number>(DISPLAY_KEY) !== displayId) {
+			this.stateService.setItem(DISPLAY_KEY, displayId);
+		}
+	}
+
+	private canParkWindow(): boolean {
+		return !this.isShuttingDown && !this.quitWhenClosed && this.windowsMainService.getWindowCount() > 0;
+	}
+
+	private parkWindow(): void {
+		this.releaseDisposables.clear();
+		this.prefetchedProjects = undefined;
+		this.quitWhenClosed = false;
+		this.state = 'parked';
+		if (this.window && !this.window.isDestroyed()) {
+			this.window.hide();
+		}
+	}
+
+	private disposeWindow(): void {
+		this.releaseDisposables.clear();
+		this.prefetchedProjects = undefined;
+		this.state = 'closed';
+		this.windowDisposables.clear();
+	}
+
+	private async pushRefreshToRenderer(window: BrowserWindow, projects: readonly IVShoonRecentProject[], theme?: IVShoonStartWindowTheme): Promise<void> {
+		if (window.isDestroyed()) {
+			return;
+		}
+		const payload = JSON.stringify({ projects, theme });
+		await window.webContents.executeJavaScript(`window.dispatchEvent(new CustomEvent('vshoon:startWindowRefresh', { detail: ${payload} }));`).catch(() => undefined);
 	}
 
 	/**
@@ -315,10 +452,10 @@ export class VShoonStartWindowMainService extends Disposable implements IVShoonS
 	 */
 	private onClosed(): void {
 		const wasOwningLaunch = this.state === 'showing';
-		this.state = 'closed';
-		this.windowDisposables.clear();
+		const shouldQuit = wasOwningLaunch && this.quitWhenClosed;
+		this.disposeWindow();
 
-		if (wasOwningLaunch && this.quitWhenClosed) {
+		if (shouldQuit) {
 			this.lifecycleMainService.quit();
 		}
 	}
@@ -332,11 +469,16 @@ export class VShoonStartWindowMainService extends Disposable implements IVShoonS
 		}
 
 		switch (parsed.type) {
-			case 'configuration':
+			case 'configuration': {
+				const prefetched = this.prefetchedProjects;
+				this.prefetchedProjects = undefined;
+				const projects = prefetched ? await prefetched : undefined;
 				return {
 					nls: { messages: getNLSMessages(), language: getNLSLanguage() },
-					theme: this.currentTheme ?? this.getFallbackTheme()
+					theme: this.currentTheme ?? this.getFallbackTheme(),
+					...(projects ? { projects } : {})
 				};
+			}
 
 			case 'projects':
 				return { projects: await this.loadProjects() };
@@ -359,11 +501,16 @@ export class VShoonStartWindowMainService extends Disposable implements IVShoonS
 			case 'openEmpty':
 				return this.openWindow(() => this.windowsMainService.openEmptyWindow({
 					context: OpenContext.DESKTOP,
-					vshoonDisplayId: this.getDisplayId()
+					vshoonDisplayId: this.getDisplayId(),
+					vshoonDeferShow: true
 				}, this.sourceProfileName ? { forceProfile: this.sourceProfileName } : undefined));
 
 			case 'quit':
-				this.window?.close(); // `onClosed` ends the session
+				if (this.canParkWindow()) {
+					this.parkWindow();
+				} else {
+					this.window?.close(); // `onClosed` ends the session
+				}
 
 				return {};
 		}
@@ -383,12 +530,20 @@ export class VShoonStartWindowMainService extends Disposable implements IVShoonS
 		return this.windowsMainService.getWindows().find(candidate => candidate.win && !candidate.win.isDestroyed());
 	}
 
-	private async resolveTheme(source?: ICodeWindow): Promise<IVShoonStartWindowTheme> {
+	private async refreshLiveThemeInBackground(source?: ICodeWindow): Promise<void> {
+		const generation = ++this.themeRefreshGeneration;
 		const liveTheme = await this.captureLiveWorkbenchTheme(source);
-		if (liveTheme) {
-			this.stateService.setItem(THEME_KEY, liveTheme);
+		if (!liveTheme) {
+			return;
 		}
-		return this.getFallbackTheme(liveTheme);
+		this.stateService.setItem(THEME_KEY, liveTheme);
+		if (generation !== this.themeRefreshGeneration) {
+			return;
+		}
+		const resolved = this.getFallbackTheme(liveTheme);
+		if (!areVShoonStartWindowThemesEqual(this.currentTheme, resolved)) {
+			await this.applyThemeToOpenWindow(resolved);
+		}
 	}
 
 	private getFallbackTheme(liveTheme?: IVShoonStartWindowTheme): IVShoonStartWindowTheme {
@@ -533,6 +688,7 @@ export class VShoonStartWindowMainService extends Disposable implements IVShoonS
 			forceNewWindow: true,
 			vshoonNewProjectWindow: true,
 			vshoonDisplayId: this.getDisplayId(),
+			vshoonDeferShow: true,
 			urisToOpen: [openable]
 		}));
 	}
@@ -546,16 +702,16 @@ export class VShoonStartWindowMainService extends Disposable implements IVShoonS
 	/**
 	 * Hands the launch over to a workbench window.
 	 *
-	 * The start window is hidden rather than closed, because it can still be the only window and
-	 * closing it here would trigger Electron's window-all-closed lifecycle before the new window
-	 * exists. `releaseWhenWorkbenchOpens` disposes it once that window is there.
+	 * The start window stays visible with opening feedback while the new workbench window
+	 * initializes hidden (`vshoonDeferShow`), preventing any blank white window flash. Once the
+	 * workbench reveals itself on `onDidSignalReady`, `releaseWhenWorkbenchOpens` parks or disposes
+	 * the start window seamlessly.
 	 */
 	private async openWindow(open: () => Promise<ICodeWindow[]>): Promise<IVShoonStartWindowResponse> {
 		if (this.state !== 'showing') {
 			return { opened: false };
 		}
 		this.state = 'released';
-		this.window?.hide();
 
 		try {
 			const windows = await open();
@@ -611,7 +767,7 @@ export class VShoonStartWindowMainService extends Disposable implements IVShoonS
 	}
 
 	supersede(): void {
-		if (this.state === 'closed') {
+		if (this.state === 'closed' || this.state === 'parked') {
 			return;
 		}
 
@@ -626,29 +782,58 @@ export class VShoonStartWindowMainService extends Disposable implements IVShoonS
 	}
 
 	private releaseWhenWorkbenchOpens(expectedWindows?: readonly ICodeWindow[]): void {
-		if (this.releaseHandle) {
+		this.releaseDisposables.clear();
+
+		const finishRelease = () => {
+			if (this.state !== 'released') {
+				return;
+			}
+			this.releaseDisposables.clear();
+			if (!this.isShuttingDown && this.windowsMainService.getWindowCount() > 0 && this.window && !this.window.isDestroyed()) {
+				this.parkWindow();
+			} else {
+				this.disposeWindow();
+			}
+		};
+
+		const restoreLauncher = () => {
+			if (this.state !== 'released') {
+				return;
+			}
+			this.releaseDisposables.clear();
+			this.state = 'showing';
+			if (this.window && !this.window.isDestroyed()) {
+				void this.pushRefreshToRenderer(this.window, this.projects, this.currentTheme);
+			}
+			this.focus();
+		};
+
+		if (expectedWindows && expectedWindows.length > 0) {
+			if (expectedWindows.some(window => window.isReady && window.win && !window.win.isDestroyed())) {
+				finishRelease();
+				return;
+			}
+			if (expectedWindows.every(window => !window.win || window.win.isDestroyed())) {
+				restoreLauncher();
+				return;
+			}
+
+			for (const candidate of expectedWindows) {
+				this.releaseDisposables.add(candidate.onDidSignalReady(() => finishRelease()));
+				this.releaseDisposables.add(candidate.onDidDestroy(() => {
+					if (expectedWindows.every(window => !window.win || window.win.isDestroyed())) {
+						restoreLauncher();
+					}
+				}));
+			}
 			return;
 		}
 
-		const handle = this.releaseHandle = setInterval(() => {
-			const windows = expectedWindows ?? this.windowsMainService.getWindows();
-			if (windows.some(window => window.isReady && window.win && !window.win.isDestroyed())) {
-				clearInterval(handle);
-				this.releaseHandle = undefined;
-				this.state = 'closed';
-				this.windowDisposables.clear();
-			} else if (expectedWindows?.every(window => !window.win || window.win.isDestroyed())) {
-				clearInterval(handle);
-				this.releaseHandle = undefined;
-				this.state = 'showing';
-				this.focus();
-			}
-		}, 50);
-
-		this.windowDisposables.add(toDisposable(() => {
-			clearInterval(handle);
-			this.releaseHandle = undefined;
-		}));
+		if (this.windowsMainService.getWindows().some(window => window.isReady && window.win && !window.win.isDestroyed())) {
+			finishRelease();
+			return;
+		}
+		this.releaseDisposables.add(this.windowsMainService.onDidSignalReadyWindow(() => finishRelease()));
 	}
 }
 

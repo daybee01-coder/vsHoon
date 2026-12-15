@@ -102,16 +102,20 @@ export function projectDirectory(folder: vscode.WorkspaceFolder, configuration: 
 	return configuration.project ? vscode.Uri.joinPath(folder.uri, ...configuration.project.split('/')) : folder.uri;
 }
 
+const SOURCE_READ_CONCURRENCY = 8;
+
 async function mainClassesIn(project: MavenProject, sources: readonly vscode.Uri[]): Promise<string[]> {
 	const result: string[] = [];
-	await Promise.all(sources.map(async uri => {
-		const bytes = await vscode.workspace.fs.readFile(uri);
-		const content = Buffer.from(bytes.subarray(0, SOURCE_PREFIX_BYTES)).toString('utf8');
-		const className = classNameFromSourcePath(relativePath(project.directory, uri));
-		if (className && isSpringBootApplicationSource(content)) {
-			result.push(className);
-		}
-	}));
+	for (let offset = 0; offset < sources.length; offset += SOURCE_READ_CONCURRENCY) {
+		await Promise.all(sources.slice(offset, offset + SOURCE_READ_CONCURRENCY).map(async uri => {
+			const bytes = await vscode.workspace.fs.readFile(uri);
+			const content = Buffer.from(bytes.subarray(0, SOURCE_PREFIX_BYTES)).toString('utf8');
+			const className = classNameFromSourcePath(relativePath(project.directory, uri));
+			if (className && isSpringBootApplicationSource(content)) {
+				result.push(className);
+			}
+		}));
+	}
 	return result;
 }
 

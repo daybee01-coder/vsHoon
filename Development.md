@@ -325,6 +325,20 @@ Windows 개발 빌드에서 BlockNote 전환을 검증했다. 탐색기와 편�
 - [x] 서로 다른 뎁스·부모에서 동일한 메모 이름 허용 — 디스크 파일명 앞에 고유 접두사(`vsmm_<8-hex>__`)를 부여하고 동일 부모·포맷 내에서만 중복 검사 수행, 사이드바·편집기 탭·창 제목·빠른 열기·Breadcrumbs 등 도구 내 모든 표시 영역에서는 접두사를 제거해 순수 메모 이름만 표시 (기존 접두사 없는 메모 호환 유지, VSH-0022)
 
 ## 29. vs hoon 고도화
-- vsmm 탬플릿 변환 누를때마다 새창이 뜨는데 기존 재사용
-- vsmm 사이드탭에서 vsmm 선택하여 활성화 시 상단 텝 하이드
-- 
+- [x] VSMM 템플릿 변환 기존 패널 재사용 — 이미 열린 `ConverterView` 패널이 있으면 새 패널을 만들지 않고 기존 패널을 활성화(`reveal`)하고 최신 폴더 상태를 동기화
+- [x] VSMM 사이드탭 활성화 시 상단 편집기 탭 막대 숨김 — `VShoonEditorTabFilter.hidesTabBar`와 `MultiEditorTabsControl.visible`/`relayout()` 연동(VSH-0017 확장)으로 상단 탭 높이 0px 숨김, 탐색기·VSsh·DBConn·기타 사이드바 또는 비-VSMM 편집기 열기 시 즉시 복원
+- [x] VSMM 메모 새로 만들기 최하단에서 생성 — 루트 새 메모 및 하위 새 메모 인라인 입력 행을 목록 최상단에서 최하단으로 이동하고 입력·오류 영역 자동 스크롤
+- [x] VSMM 우클릭 메뉴를 좌측 숨김(`⋮`) 메뉴와 동일하게 통합 — 행 우클릭 시 기본 컨텍스트 메뉴를 막고 `openRowMoreMenu` 팝오버(즐겨찾기 고정/해제, 하위 메모, 이름 변경, 포맷 변환, 복제/복사/잘라내기/붙여넣기, 링크·본문 복사, 삭제)를 커서 위치에 표시, 빈 공간 우클릭도 동일 스타일 팝오버 제공
+- [x] vs Hoon 새 창 오픈 지연 원인 분석 및 최적화 (기존 동작·upstream 코어 무침해):
+  - 원인 분석: (1) 반복 `새 창` 호출마다 시작 창 `BrowserWindow`를 파괴·재생성(신규 Chromium 렌더러 기동 ~381ms), (2) `BrowserWindow` 생성 전 활성 Workbench에 `executeJavaScript`로 라이브 테마를 동기 대기(최대 400ms 블로킹), (3) 렌더러 부팅 후 `configuration` → `projects` 직렬 IPC 2왕복, (4) Workbench 전환 시 50ms `setInterval` 폴링.
+  - 개선: 캐시/스플래시 테마 0ms 동기 적용 + 백그라운드 라이브 테마 비동기 갱신(동일 테마 시 CSS·오버레이 재적용 생략), `AfterWindowOpen` 이후 최근 프로젝트 병렬 프리패치 및 `configuration` 단일 IPC 통합, Workbench 실행 중 시작 창 웜 재사용(`parked`, 마지막 창 닫힘·종료 시 즉시 파괴), `ICodeWindow.onDidSignalReady`/`onDidDestroy` 이벤트 기반 전환.
+  - 검증: Windows 개발 빌드 실측 `Ctrl+Shift+N` 시작 창 표시 **381ms → 15~29ms**, 마지막 Workbench 종료 시 `exitCode 0` 정상 종료, `npm run smoke:start-window`·`npm test`(71건)·`npm run test:vsmm`(30건)·`npm run lint`·`npm run layers`·`npm run build`·`npm run sync:check -- --offline` 통과.
+
+## 30. vs hoon 고도화
+- 새창에서 폴더 선택하고 열리는데까지 시간이 걸리는지 하얀화면에서 길면 5초정도 대기하고있어 먼가 캐싱하느라고 느린거같은데 화면은 열어주고 캐싱은 백그라운드에서 하게 진행
+- 위 사항이 캐싱이안되면 다른방법 찾기
+- [x] 원인 분석 및 개선 구현:
+  - 원인 분석: (1) 시작 창에서 폴더 선택 즉시 시작 창을 숨기고 새 Workbench `BrowserWindow`를 `show: true`로 바로 표시해 `workbench.desktop.main.js` 로드·서비스 초기화·레이아웃 완성 전까지 빈/하얀 창이 그대로 노출됨, (2) `vshoon-vsearch`와 `vshoon-decom`이 `activationEvents: ["*"]`로 부팅 즉시 활성화되어 `findFiles` 전체 스캔과 `searchWorker` `setImmediate` 디스크 캐싱·Java/JAR 프리로드가 초기 화면 및 확장 호스트 부팅과 경합(`Eager extensions activated` 지연 유발), `vshoon-spring`도 활성화 직후 비제한 병렬 파일 읽기로 자동 탐지 수행.
+  - 하얀 화면 제거 (`VSH-0015` 확장): 시작 창에서 여는 새 Workbench 창에 `vshoonDeferShow`를 적용해 `show: false`·`backgroundThrottling: false` 상태로 백그라운드 초기화하고, Workbench 레이아웃 준비(`setReady()`) 시점에 스로틀링을 복구하며 한 번에 표시·포커스한 직후 시작 창을 주차/정리(6초 안전 타임아웃·오류/`focus()` 즉시 표시 포함). 시작 창은 클릭 즉시 `{0} 여는 중...`/`창 여는 중...` 로딩 피드백을 표시하고 중복 클릭을 방지.
+  - 부팅 캐싱·인덱싱 백그라운드 분리: `vshoon-vsearch`와 `vshoon-decom`의 `activationEvents`를 `*` → `onStartupFinished`로 전환. `vshoon-vsearch`는 활성화 후 1.5초 유휴 지연 뒤 백그라운드 인덱싱을 시작(검색창 열기·검색 실행 시 즉시 선점)하고 `searchWorker` 예열 슬라이스 사이에 16ms 양보 추가. `vshoon-decom`은 Java 프리로드를 2초 유휴 지연·8개 배치 양보로 분리(Ctrl+클릭/F12 요청 시 즉시 선점)하고 Java 소스가 없는 프로젝트의 JAR 선제 스캔을 생략. `vshoon-spring`은 비대화형 자동 탐지를 1.5초 지연하고 파일 읽기 동시성을 8로 제한.
+  - 검증: `npm run typecheck`, `npm run lint`, `npm run layers`, `npm run sync:check -- --offline`, 단위 테스트 160건(`npm test` 71건, `test:vsearch` 17건, `test:decom` 55건, `test:spring` 17건), Windows 개발 빌드 스모크(`smoke:start-window`, `smoke:java-search`), 런타임 검증(새 Workbench `created` 시 `newVisible: false` → `setReady()` `newWindowShow` → 7ms 뒤 `startWindowHide`, `vshoon-vsearch`/`vshoon-decom` 모두 `startup: false, activationEvent: 'onStartupFinished'`) 통과.

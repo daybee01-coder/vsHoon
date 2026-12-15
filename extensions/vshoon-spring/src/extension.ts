@@ -18,6 +18,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 	const runner = new SpringRunner();
 	const tree = new ConfigurationTreeProvider(store, runner);
 	const statusBar = new RunStatusBar(context.workspaceState, store, runner);
+	let startupDetectTimer: ReturnType<typeof setTimeout> | undefined;
 	const refresh = () => {
 		tree.refresh();
 		statusBar.update();
@@ -138,10 +139,14 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 				await store.remove(target.folder, target.configuration.id);
 			}
 		}),
-		vscode.commands.registerCommand('vshoon.spring.detect', () => vscode.window.withProgress(
-			{ location: { viewId: 'vshoonSpring.configurations' } },
-			() => detect(true)
-		)),
+		vscode.commands.registerCommand('vshoon.spring.detect', () => {
+			clearTimeout(startupDetectTimer);
+			startupDetectTimer = undefined;
+			return vscode.window.withProgress(
+				{ location: { viewId: 'vshoonSpring.configurations' } },
+				() => detect(true)
+			);
+		}),
 		vscode.commands.registerCommand('vshoon.spring.openConfigurationFile', async () => {
 			const folder = await pickFolder();
 			if (!folder) {
@@ -166,9 +171,14 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 		})
 	);
 
+	context.subscriptions.push({ dispose: () => { clearTimeout(startupDetectTimer); startupDetectTimer = undefined; } });
+
 	await store.reload();
 	refresh();
-	void detect(false).catch(error => log(`Spring 실행 구성 탐지 실패: ${error}`));
+	startupDetectTimer = setTimeout(() => {
+		startupDetectTimer = undefined;
+		void detect(false).catch(error => log(`Spring 실행 구성 탐지 실패: ${error}`));
+	}, 1500);
 }
 
 export function deactivate(): void {

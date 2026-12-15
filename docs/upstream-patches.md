@@ -21,7 +21,7 @@
 | VSH-0012 | `patches/VSH-0012-os-file-drops.patch` | 선언한 bundled 웹뷰 뷰에 OS 파일 드롭 경로 전달 |
 | VSH-0013 | `patches/VSH-0013-native-file-drag.patch` | 로컬 파일을 OS 드래그로 내보내는 네이티브 seam |
 | VSH-0014 | `patches/VSH-0014-new-window-start.patch` | Workbench 새 창 요청을 콤팩트 시작 창으로 표시하는 표식 |
-| VSH-0015 | `patches/VSH-0015-start-project-new-window.patch` | 시작 창에서 이미 열린 프로젝트도 별도 IDE 창으로 열고 시작 창의 모니터 사용 |
+| VSH-0015 | `patches/VSH-0015-start-project-new-window.patch` | 시작 창에서 여는 Workbench를 별도 창·동일 모니터에 배치하고 준비 완료(`setReady`) 시 표시해 빈 하얀 화면 방지 |
 | VSH-0016 | `patches/VSH-0016-inline-jar-explorer.patch` | 기본 Explorer의 JAR 파일 노드 아래에 Decom 읽기 전용 VFS 내용 표시 |
 | VSH-0017 | `patches/VSH-0017-editor-tab-filter.patch` | 편집기 탭 막대를 메인·SSH·SQL 그룹별로 걸러 표시, 사이드바 선택에 따라 그룹 전환 |
 | VSH-0018 | `patches/VSH-0018-vsmm-webview-build.patch` | VSMM 웹뷰 빌드와 로컬 Copilot SDK 포함 |
@@ -107,6 +107,9 @@ Copilot 변경의 충돌 위험도는 낮다. `compile-copilot-extension-build`�
   (3) 탭을 그릴 때 활성 탭이 아니고 필터에 맞지 않으면 `display: none`. (4) 사이드바가 탐색기·VSsh·Database·VSMM 뷰
   컨테이너를 열면 각각 메인·SSH·SQL·VSMM으로 전환한다(`showForViewContainer`). 사이드바 뷰 컨테이너 전환을 알려 주는 확장
   API가 없고 탐색기는 코어 뷰라 `SidebarPart`의 `onDidPaneCompositeOpen`에 한 줄을 붙였다.
+  (5) VSMM 필터(`vsmm`, `hidesTabBar === true`)가 활성인 동안에는 `MultiEditorTabsControl.visible`을 `false`로 두고
+  `groupView.relayout()`을 호출해 상단 편집기 탭 막대를 완전히 숨긴다(높이 0px). 다른 사이드바 뷰(탐색기·VSsh·DBConn·소스 제어 등)로
+  이동하거나 비-VSMM 편집기를 열면 직전 비-VSMM 필터 또는 해당 그룹으로 복귀해 상단 탭 막대를 즉시 복원한다.
 - 의존 symbol/service: `MultiEditorTabsControl.redrawTab`, `handleOpenedEditors`, `IEditorGroupView.getEditors`·
   `openEditor`, `EditorTabsControl.contextKeyService`, `MenuId.EditorTitle`, `TerminalEditorInput.ID`,
   `FileEditorInput`/`UntitledTextEditorInput`의 `getLanguageId()`.
@@ -407,16 +410,16 @@ VShoon 모듈이 담당하고 화면 경계 제한은 upstream layout을 재사�
 - 테스트: `vscode-win32-x64` 패키지 생성 후 `out/vs/vshoon/electron-sandbox/startWindow`의 JS/HTML/CSS/PNG 존재 확인 및 packaged start-window smoke test. smoke test는 제품 마크 이미지가 실제로 디코딩되는지도 확인하므로 CSP나 리소스 누락이 회귀하면 실패한다.
 - 제거 가능 조건: upstream bundler가 제품 overlay의 renderer entrypoint와 정적 파일을 선언적으로 수집할 수 있게 되는 경우.
 
-## VSH-0015 — 시작 창의 프로젝트를 새 IDE 창으로 열기
+## VSH-0015 — 시작 창의 프로젝트를 새 IDE 창으로 열기 및 준비 완료 시 표시
 
-- 목적: 같은 프로젝트가 열려 있어도 별도 창을 만들고, 시작 창에서 여는 Workbench를 시작 창과 같은 모니터에 배치한다.
-- upstream 파일: `src/vs/platform/windows/electron-main/windows.ts`, `src/vs/platform/windows/electron-main/windowsMainService.ts`, `src/vs/platform/windows/electron-main/windowsStateHandler.ts`.
-- 수정 이유: 프로젝트 중복 처리와 새 창의 초기 위치는 창을 생성하기 전에 upstream 창 서비스가 결정한다.
-- 의존 symbol/service: `IOpenConfiguration`, `IWindowsMainService.open`, `IWindowsMainService.openEmptyWindow`, `findWindowOnWorkspaceOrFolder`, `WindowsStateHandler.getNewWindowState`.
-- 동작: `forceNewWindow`와 `vshoonNewProjectWindow`를 함께 전달하면 기존 프로젝트 창 검색을 건너뛴다. `vshoonDisplayId`를 전달하면 창 상태의 표시 모드를 유지하고 해당 모니터의 작업 영역에 배치한다.
-- 충돌 위험도: 낮음. 내부 열기 옵션과 프로젝트 중복 판정, 새 창 상태 계산에 한정한다.
+- 목적: 같은 프로젝트가 열려 있어도 별도 창을 만들고, 시작 창에서 여는 Workbench를 시작 창과 같은 모니터에 배치하며, Workbench 레이아웃이 준비(`setReady`)될 때까지 새 창을 숨긴 채 백그라운드 스로틀링 없이 초기화해 폴더 선택 직후의 빈 하얀 화면 대기를 없앤다.
+- upstream 파일: `src/vs/platform/windows/electron-main/windows.ts`, `src/vs/platform/windows/electron-main/windowsMainService.ts`, `src/vs/platform/windows/electron-main/windowsStateHandler.ts`, `src/vs/platform/windows/electron-main/windowImpl.ts`.
+- 수정 이유: 프로젝트 중복 처리와 새 창의 초기 위치·표시 시점은 창을 생성하기 전에 upstream 창 서비스와 `CodeWindow`가 결정한다. 기본 동작은 `new BrowserWindow` 시점에 즉시 빈 창을 표시해 `workbench.desktop.main.js` 로드와 레이아웃 생성이 끝날 때까지 빈 화면이 그대로 노출된다.
+- 의존 symbol/service: `IOpenConfiguration`, `IWindowsMainService.open`, `IWindowsMainService.openEmptyWindow`, `findWindowOnWorkspaceOrFolder`, `WindowsStateHandler.getNewWindowState`, `CodeWindow`의 `applyState`·`setReady`·`focus`·`onWindowError`.
+- 동작: `forceNewWindow`와 `vshoonNewProjectWindow`를 함께 전달하면 기존 프로젝트 창 검색을 건너뛴다. `vshoonDisplayId`를 전달하면 창 상태의 표시 모드를 유지하고 해당 모니터의 작업 영역에 배치한다. `vshoonDeferShow`를 전달하면 `BrowserWindow`를 `show: false`와 `backgroundThrottling: false`로 생성하고 `applyState`를 보류한 뒤, `setReady()`(또는 6초 안전 타임아웃·`focus()`·로드 오류) 시점에 `backgroundThrottling`을 복구하며 한 번에 창을 표시·포커스한다. 직접 Workbench 실행 경로에는 적용되지 않는다.
+- 충돌 위험도: 낮음. 내부 열기 옵션, 프로젝트 중복 판정, 새 창 상태 계산, `CodeWindow`의 선택적 지연 표시에 한정한다.
 - 테스트: `npm run smoke:start-window`에서 기존 프로젝트의 새 창 생성, 시작 창과 Workbench 사이의 모니터 전달, CLI 직접 실행을 검사한다. 보조 모니터의 좌표를 `-- --secondary-display x,y`로 넘기면 Workbench를 해당 모니터로 옮겨 시작 창을 열고, 다시 시작 창의 위치를 바꿔 선택한 프로젝트가 같은 모니터를 따르는지 확인한다.
-- 제거 가능 조건: upstream이 이미 열린 프로젝트의 새 창 생성과 새 창의 대상 모니터 지정을 지원하는 경우.
+- 제거 가능 조건: upstream이 이미 열린 프로젝트의 새 창 생성, 대상 모니터 지정, 준비 완료 시점 창 표시 옵션을 공식 지원하는 경우.
 
 ## VSH-0016 — 기본 Explorer의 인라인 JAR 탐색
 

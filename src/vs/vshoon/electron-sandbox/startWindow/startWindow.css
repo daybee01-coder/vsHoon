@@ -467,6 +467,28 @@ h2 {
 	color: var(--vscode-descriptionForeground);
 }
 
+body.is-opening {
+	cursor: progress;
+}
+
+body.is-opening button {
+	cursor: progress;
+}
+
+body.is-opening button:not(.is-opening) {
+	opacity: 0.6;
+}
+
+.recent-open.is-opening {
+	background: var(--vscode-list-activeSelectionBackground);
+	color: var(--vscode-list-activeSelectionForeground);
+}
+
+.recent-open.is-opening .recent-location,
+.recent-open.is-opening > .project-icon {
+	color: inherit;
+}
+
 @media (forced-colors: active) {
 	.actions button,
 	.recent-item {

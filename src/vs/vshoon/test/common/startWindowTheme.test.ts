@@ -6,7 +6,7 @@
 import assert from 'assert';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../base/test/common/utils.js';
 import { ThemeTypeSelector } from '../../../platform/theme/common/theme.js';
-import { buildVShoonStartWindowThemeCss, inferBaseThemeFromColorThemeName, resolveVShoonStartWindowTheme, toOpaqueHexColor } from '../../common/startWindowTheme.js';
+import { areVShoonStartWindowThemesEqual, buildVShoonStartWindowThemeCss, inferBaseThemeFromColorThemeName, resolveVShoonStartWindowTheme, toOpaqueHexColor } from '../../common/startWindowTheme.js';
 
 suite('VShoon Start Window Theme', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
@@ -129,5 +129,32 @@ suite('VShoon Start Window Theme', () => {
 		});
 
 		assert.strictEqual(css, ':root, :root[data-vscode-theme] { --vscode-editor-background: #ffffff; --vscode-foreground: #3b3b3b; --vscode-titleBar-activeBackground: #f8f8f8; }');
+	});
+
+	test('compares resolved themes by value to avoid redundant window and CSS updates', () => {
+		const themeA = {
+			baseTheme: ThemeTypeSelector.VS_DARK,
+			background: '#1f1f1f',
+			foreground: '#cccccc',
+			customTitleBar: true,
+			colors: { titleBarBackground: '#181818', buttonBackground: '#0078d4' }
+		};
+		const themeB = {
+			baseTheme: ThemeTypeSelector.VS_DARK,
+			background: '#1f1f1f',
+			foreground: '#cccccc',
+			customTitleBar: true,
+			colors: { titleBarBackground: '#181818', buttonBackground: '#0078d4' }
+		};
+		const themeC = {
+			...themeA,
+			colors: { titleBarBackground: '#181818', buttonBackground: '#268bd2' }
+		};
+
+		assert.deepStrictEqual([
+			areVShoonStartWindowThemesEqual(themeA, themeB),
+			areVShoonStartWindowThemesEqual(themeA, themeC),
+			areVShoonStartWindowThemesEqual(themeA, undefined)
+		], [true, false, false]);
 	});
 });

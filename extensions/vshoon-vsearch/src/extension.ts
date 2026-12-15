@@ -20,7 +20,7 @@ function selectionAsQuery(): string | undefined {
 export function activate(context: vscode.ExtensionContext): void {
   const engine = new SearchEngine();
   context.subscriptions.push(engine);
-  void engine.startIndexing();
+  engine.scheduleStartupIndexing();
   context.subscriptions.push(
     // Shift 두 번
     vscode.commands.registerCommand('vsearch.open', () => {

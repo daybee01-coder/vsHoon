@@ -16,6 +16,9 @@ import { javaImports, JavaStub, javaStub, WorkspaceJavaIndex } from './workspace
 const MAX_SOURCE_BYTES = 2 * 1024 * 1024;
 const MAX_SOURCES = 20000;
 const EXCLUDE = '**/{.git,node_modules,target,build,out,dist}/**';
+/** Keeps cold workspace indexing off the initial window paint path. */
+const PRELOAD_DELAY_MS = 2000;
+const PRELOAD_BATCH_SIZE = 8;
 /** Change when `javaStub` produces different data, so stored stubs of an older parser are dropped. */
 const JAVA_STUB_FORMAT = 'java-stub-1';
 const JAR_CLASSES_FORMAT = 'jar-classes-1';
@@ -34,7 +37,8 @@ class WorkspaceJavaNavigation implements vscode.DefinitionProvider, vscode.Dispo
 	private readonly edits = new Map<string, ReturnType<typeof setTimeout>>();
 	private readonly cancellation = new vscode.CancellationTokenSource();
 	private generation = 0;
-	private ready: Promise<void>;
+	private ready: Promise<void> | undefined;
+	private preloadTimer: ReturnType<typeof setTimeout> | undefined;
 	/** True once every workspace source of the current generation has been read. */
 	private preloaded = false;
 
@@ -75,12 +79,31 @@ class WorkspaceJavaNavigation implements vscode.DefinitionProvider, vscode.Dispo
 			}),
 			vscode.workspace.onDidChangeWorkspaceFolders(() => {
 				this.generation++;
+				this.preloaded = false;
 				this.versions.clear();
 				this.index.clear();
-				this.ready = this.preload();
+				this.ready = undefined;
+				this.schedulePreload(250);
 			})
 		);
-		this.ready = this.preload();
+		this.schedulePreload(PRELOAD_DELAY_MS);
+	}
+
+	private schedulePreload(delayMs: number): void {
+		clearTimeout(this.preloadTimer);
+		this.preloadTimer = setTimeout(() => {
+			this.preloadTimer = undefined;
+			if (!this.cancellation.token.isCancellationRequested) {
+				void this.ensurePreload();
+			}
+		}, delayMs);
+	}
+
+	private ensurePreload(): Promise<void> {
+		clearTimeout(this.preloadTimer);
+		this.preloadTimer = undefined;
+		this.ready ??= this.preload();
+		return this.ready;
 	}
 
 	async provideDefinition(document: vscode.TextDocument, position: vscode.Position, token: vscode.CancellationToken): Promise<vscode.Location[]> {
@@ -126,7 +149,7 @@ class WorkspaceJavaNavigation implements vscode.DefinitionProvider, vscode.Dispo
 					subscription.dispose();
 					resolve();
 				});
-				void this.ready.then(() => {
+				void this.ensurePreload().then(() => {
 					subscription.dispose();
 					resolve();
 				});
@@ -175,6 +198,8 @@ class WorkspaceJavaNavigation implements vscode.DefinitionProvider, vscode.Dispo
 
 	dispose(): void {
 		this.generation++;
+		clearTimeout(this.preloadTimer);
+		this.preloadTimer = undefined;
 		this.cancellation.cancel();
 		for (const timer of this.edits.values()) {
 			clearTimeout(timer);
@@ -260,11 +285,16 @@ class WorkspaceJavaNavigation implements vscode.DefinitionProvider, vscode.Dispo
 	private async preload(): Promise<void> {
 		this.preloaded = false;
 		const generation = this.generation;
+		let javaSourceCount = 0;
 		try {
 			const files = await vscode.workspace.findFiles('**/*.java', EXCLUDE, MAX_SOURCES, this.cancellation.token);
-			// Unchanged sources only cost a stat, so the batches can be wider than for a cold parse.
-			for (let offset = 0; offset < files.length && generation === this.generation && !this.cancellation.token.isCancellationRequested; offset += 16) {
-				await Promise.all(files.slice(offset, offset + 16).map(uri => this.refresh(uri)));
+			javaSourceCount = files.length;
+			// Keep batches small and yield between slices so background indexing never stalls extension host responsiveness.
+			for (let offset = 0; offset < files.length && generation === this.generation && !this.cancellation.token.isCancellationRequested; offset += PRELOAD_BATCH_SIZE) {
+				await Promise.all(files.slice(offset, offset + PRELOAD_BATCH_SIZE).map(uri => this.refresh(uri)));
+				if (offset + PRELOAD_BATCH_SIZE < files.length) {
+					await new Promise<void>(resolve => setTimeout(resolve, 0));
+				}
 			}
 			if (files.length < MAX_SOURCES && generation === this.generation && !this.cancellation.token.isCancellationRequested) {
 				this.stubs.retain(new Set(files.map(uri => uri.toString())));
@@ -274,8 +304,10 @@ class WorkspaceJavaNavigation implements vscode.DefinitionProvider, vscode.Dispo
 		}
 		if (generation === this.generation && !this.cancellation.token.isCancellationRequested) {
 			this.preloaded = true;
-			// Library classes are needed only after source navigation; read the JAR directories next.
-			this.jars.prepare();
+			// Only pre-scan JAR directories for workspaces that actually contain Java sources.
+			if (javaSourceCount > 0) {
+				this.jars.prepare();
+			}
 		}
 	}
 }

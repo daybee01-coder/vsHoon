@@ -488,8 +488,11 @@ interface PopoverEntry {
 
 type PopoverItem = PopoverEntry | { readonly type: 'divider' };
 
-function showPopover(anchor: HTMLElement, items: readonly PopoverItem[], ariaLabel: string): void {
-	if (openPopover && openPopoverOwner === anchor) {
+type PopoverAnchor = HTMLElement | { readonly x: number; readonly y: number; readonly owner?: HTMLElement };
+
+function showPopover(anchor: PopoverAnchor, items: readonly PopoverItem[], ariaLabel: string): void {
+	const anchorEl = anchor instanceof HTMLElement ? anchor : undefined;
+	if (anchorEl && openPopover && openPopoverOwner === anchorEl) {
 		closePopover();
 		return;
 	}
@@ -563,25 +566,44 @@ function showPopover(anchor: HTMLElement, items: readonly PopoverItem[], ariaLab
 	});
 
 	document.body.append(menu);
-	const anchorRect = anchor.getBoundingClientRect();
 	const menuRect = menu.getBoundingClientRect();
 	const margin = 6;
-	let left = anchorRect.right - menuRect.width;
-	if (left < margin) {
-		left = Math.min(anchorRect.left, Math.max(margin, window.innerWidth - menuRect.width - margin));
-	}
-	if (left + menuRect.width > window.innerWidth - margin) {
-		left = Math.max(margin, window.innerWidth - menuRect.width - margin);
-	}
-	let top = anchorRect.bottom + 4;
-	if (top + menuRect.height > window.innerHeight - margin) {
-		top = Math.max(margin, anchorRect.top - menuRect.height - 4);
+	let left: number;
+	let top: number;
+	if (anchor instanceof HTMLElement) {
+		const anchorRect = anchor.getBoundingClientRect();
+		left = anchorRect.right - menuRect.width;
+		if (left < margin) {
+			left = Math.min(anchorRect.left, Math.max(margin, window.innerWidth - menuRect.width - margin));
+		}
+		if (left + menuRect.width > window.innerWidth - margin) {
+			left = Math.max(margin, window.innerWidth - menuRect.width - margin);
+		}
+		top = anchorRect.bottom + 4;
+		if (top + menuRect.height > window.innerHeight - margin) {
+			top = Math.max(margin, anchorRect.top - menuRect.height - 4);
+		}
+	} else {
+		left = anchor.x;
+		if (left + menuRect.width > window.innerWidth - margin) {
+			left = Math.max(margin, anchor.x - menuRect.width);
+		}
+		if (left < margin) {
+			left = margin;
+		}
+		top = anchor.y;
+		if (top + menuRect.height > window.innerHeight - margin) {
+			top = Math.max(margin, anchor.y - menuRect.height);
+		}
+		if (top < margin) {
+			top = margin;
+		}
 	}
 	menu.style.left = `${Math.round(left)}px`;
 	menu.style.top = `${Math.round(top)}px`;
 
 	openPopover = menu;
-	openPopoverOwner = anchor;
+	openPopoverOwner = anchor instanceof HTMLElement ? anchor : anchor.owner;
 	menu.querySelector<HTMLButtonElement>('.popover-item:not(:disabled)')?.focus();
 }
 
@@ -624,14 +646,25 @@ function openSortMenu(anchor: HTMLElement): void {
 	], labels.sortLabel);
 }
 
-function openRowMoreMenu(anchor: HTMLElement, id: string): void {
+function openRowMoreMenu(anchor: PopoverAnchor, id: string): void {
 	const targets = resolveActionTargets(id);
 	const item = noteById.get(id);
 	const isText = item?.format === 'text';
+	const allPinned = targets.length > 0 && targets.every(targetId => noteById.get(targetId)?.pinned);
 	const countSuffix = targets.length > 1 ? ` (${targets.length})` : '';
 	const items: PopoverItem[] = [
 		{ type: 'item', label: labels.addSubNote, icon: 'plus', onSelect: () => begin('newChildNote', id, undefined, 'markdown') },
 		{ type: 'item', label: labels.addSubTextNote, icon: 'textNote', onSelect: () => begin('newChildNote', id, undefined, 'text') },
+		{
+			type: 'item',
+			label: (allPinned ? labels.unpinFavorite : labels.pinFavorite) + countSuffix,
+			icon: allPinned ? 'starFilled' : 'star',
+			onSelect: () => {
+				if (root) {
+					vscode.postMessage({ type: 'pin', root, ids: targets, pinned: !allPinned });
+				}
+			}
+		},
 		{ type: 'item', label: labels.rename, icon: 'rename', shortcut: 'F2', onSelect: () => begin('rename', id) },
 		{
 			type: 'item',
@@ -727,6 +760,31 @@ function openRowMoreMenu(anchor: HTMLElement, id: string): void {
 		}
 	);
 
+	showPopover(anchor, items, labels.moreActions);
+}
+
+function openRootContextMenu(anchor: PopoverAnchor): void {
+	const items: PopoverItem[] = [
+		{ type: 'item', label: labels.newNote, icon: 'newNote', onSelect: () => begin('newNote', '', undefined, 'markdown') },
+		{ type: 'item', label: labels.newTextNote, icon: 'textNote', onSelect: () => begin('newNote', '', undefined, 'text') },
+		{ type: 'divider' },
+		{ type: 'item', label: labels.converter, icon: 'converter', onSelect: () => vscode.postMessage({ type: 'openConverter' }) }
+	];
+	if (clipboard && clipboard.ids.length > 0) {
+		const canPasteRoot = clipboard.mode === 'copy' || canMoveAny(clipboard.ids, null);
+		if (canPasteRoot) {
+			items.push(
+				{ type: 'divider' },
+				{
+					type: 'item',
+					label: clipboard.mode === 'cut' ? labels.pasteToRoot : labels.paste,
+					icon: 'paste',
+					shortcut: clipboard.mode === 'cut' ? 'Ctrl+Shift+V' : 'Ctrl+V',
+					onSelect: () => performPaste(undefined, true)
+				}
+			);
+		}
+	}
 	showPopover(anchor, items, labels.moreActions);
 }
 
@@ -1371,10 +1429,6 @@ function render(focus = false, editFocus = false): void {
 			}
 		};
 
-		if (editing && editing.action === 'newNote') {
-			addEdit(editing, 1);
-		}
-
 		const renderTreeItem = (item: NoteItem, level: number) => {
 			if (editing?.action === 'rename' && editing.id === item.id) {
 				addEdit(editing, level);
@@ -1382,18 +1436,22 @@ function render(focus = false, editFocus = false): void {
 				notesBody.append(noteRow(item, level, !!query));
 			}
 			const isOpen = !!query || expanded.has(item.id) || (editing?.action === 'newChildNote' && editing.id === item.id);
-			if (editing?.action === 'newChildNote' && editing.id === item.id) {
-				addEdit(editing, level + 1);
-			}
 			if (isOpen) {
 				for (const child of item.children) {
 					renderTreeItem(child, level + 1);
 				}
 			}
+			if (editing?.action === 'newChildNote' && editing.id === item.id) {
+				addEdit(editing, level + 1);
+			}
 		};
 
 		for (const item of filteredNotes) {
 			renderTreeItem(item, 1);
+		}
+
+		if (editing && editing.action === 'newNote') {
+			addEdit(editing, 1);
 		}
 
 		if (filteredNotes.length === 0 && !editing) {
@@ -1425,7 +1483,8 @@ function render(focus = false, editFocus = false): void {
 
 	const input = app.querySelector<HTMLInputElement>('.editing input');
 	if (input && editFocus) {
-		input.scrollIntoView({ block: 'nearest' });
+		const editError = app.querySelector<HTMLElement>('.edit-error');
+		(editError ?? input).scrollIntoView({ block: 'nearest' });
 		input.focus();
 		if (cursor) {
 			input.setSelectionRange(cursor.start, cursor.end);
@@ -1708,18 +1767,29 @@ app.addEventListener('dblclick', event => {
 });
 
 app.addEventListener('contextmenu', event => {
+	if (isTextInputElement(event.target)) {
+		return;
+	}
+	event.preventDefault();
+	event.stopPropagation();
 	closePopover();
+	if (!root || editing) {
+		return;
+	}
 	const row = rowTarget(event);
-	if (row?.dataset.id && !editing) {
+	if (row?.dataset.id) {
 		const id = row.dataset.id;
 		const section = row.dataset.section as 'favorites' | 'notes' | undefined;
 		if (!selectedIds.has(id)) {
-			selectSingle(id, true, section);
+			selectSingle(id, false, section);
 		} else {
 			selected = id;
-			applySelectionVisuals(true, section);
+			applySelectionVisuals(false, section);
 		}
+		openRowMoreMenu({ x: event.clientX, y: event.clientY, owner: row }, id);
+		return;
 	}
+	openRootContextMenu({ x: event.clientX, y: event.clientY });
 });
 
 function moveNotes(sourceIds: readonly string[], targetParentId: string | null): void {

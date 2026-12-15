@@ -26,6 +26,7 @@ export function activate(context: vscode.ExtensionContext): void {
 	});
 	context.subscriptions.push(
 		notes,
+		converter,
 		vscode.window.registerWebviewViewProvider(viewId, notes, { webviewOptions: { retainContextWhenHidden: true } }),
 		vscode.window.registerCustomEditorProvider(editorId, editor, { webviewOptions: { retainContextWhenHidden: true } })
 	);

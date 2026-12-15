@@ -108,6 +108,8 @@ export type WorkerMessage =
   | { type: 'error'; id: number; message: string };
 
 const WARM_SLICE_MS = 8;
+/** 백그라운드 사전 캐싱 슬라이스 사이에 OS I/O·UI 스레드에 양보하는 시간(ms). */
+const WARM_YIELD_MS = 16;
 
 /** 검색 중 이 간격으로 진행을 알린다. 부모는 알림이 끊긴 시간만 시간 제한으로 잰다. */
 const PROGRESS_MS = 1000;
@@ -407,10 +409,14 @@ function serve(options: WorkerOptions): void {
   let updateMaxBytes = 0;
   let scheduled = false;
 
-  const schedule = () => {
+  const schedule = (immediate = false) => {
     if (!scheduled) {
       scheduled = true;
-      setImmediate(warmStep);
+      if (immediate) {
+        setImmediate(warmStep);
+      } else {
+        setTimeout(warmStep, WARM_YIELD_MS);
+      }
     }
   };
 
@@ -422,7 +428,7 @@ function serve(options: WorkerOptions): void {
       updates.delete(filePath);
       cache.read(filePath, updateMaxBytes);
       if (Date.now() >= deadline) {
-        schedule();
+        schedule(true);
         return;
       }
     }
@@ -431,7 +437,7 @@ function serve(options: WorkerOptions): void {
       cache.read(job.paths[job.next++], job.maxBytes);
     }
     if (job && job.next < job.paths.length) {
-      schedule();
+      schedule(false);
     } else {
       warm = undefined;
       // 사전 읽기가 끝나면 정리하고, 감시 이벤트로 다시 읽은 뒤에는 기록이 쌓였을 때만 정리한다.
@@ -452,7 +458,7 @@ function serve(options: WorkerOptions): void {
           port.postMessage({ type: 'warmed', id: warm.id } satisfies WorkerMessage);
         }
         warm = { id: request.id, paths: resolve(request), maxBytes: request.maxBytes, next: 0 };
-        schedule();
+        schedule(true);
         break;
       }
       case 'files':
@@ -479,7 +485,7 @@ function serve(options: WorkerOptions): void {
           updates.add(filePath);
         }
         updateMaxBytes = request.maxBytes;
-        schedule();
+        schedule(true);
         break;
       case 'roots':
         cache.setRoots(request.roots);

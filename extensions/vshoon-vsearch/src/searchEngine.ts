@@ -32,6 +32,9 @@ const FRESH_MS = 5000;
 /** 생성 이벤트가 몰릴 때(빌드, checkout) 파일 목록 재열거를 이만큼 모은다. */
 const ENUMERATE_DELAY_MS = 1000;
 
+/** 첫 화면 렌더링과 확장 활성화가 안정된 뒤 백그라운드 인덱싱을 시작하기까지의 대기 시간. */
+const STARTUP_INDEX_DELAY_MS = 1500;
+
 export interface SearchStats {
   fileCount: number;
   matchCount: number;
@@ -293,6 +296,7 @@ export class SearchEngine implements vscode.Disposable {
   private workspaceTruncated = false;
   private enumerating: Promise<Set<string>> | undefined;
   private enumerateTimer: ReturnType<typeof setTimeout> | undefined;
+  private startupIndexTimer: ReturnType<typeof setTimeout> | undefined;
   private listGeneration = 0;
   private lastRevalidate = 0;
   private readonly dirtyTexts = new DirtyTextTracker();
@@ -328,15 +332,35 @@ export class SearchEngine implements vscode.Disposable {
       }),
       // 다른 프로그램에서 고친 파일은 감시 이벤트가 늦을 수 있으므로 창으로 돌아오면 다시 확인한다.
       vscode.window.onDidChangeWindowState(state => {
-        if (state.focused) {
+        if (state.focused && this.workspacePaths) {
           this.prepare();
         }
       })
     );
   }
 
+  /**
+   * Schedules background project indexing after startup settles so initial window rendering and
+   * eager extensions never compete with a full workspace scan. User-initiated searches or panel
+   * opens cancel the delay and proceed immediately.
+   */
+  scheduleStartupIndexing(delayMs = STARTUP_INDEX_DELAY_MS): void {
+    if (this.disposed) {
+      return;
+    }
+    clearTimeout(this.startupIndexTimer);
+    this.startupIndexTimer = setTimeout(() => {
+      this.startupIndexTimer = undefined;
+      if (!this.disposed) {
+        void this.startIndexing();
+      }
+    }, delayMs);
+  }
+
   /** Start as soon as the project is opened; no search panel is needed. */
   async startIndexing(): Promise<void> {
+    clearTimeout(this.startupIndexTimer);
+    this.startupIndexTimer = undefined;
     try {
       await this.warm({ id: 0, query: '', regex: false, caseSensitive: false, wholeWord: false, scopeKind: 'workspace', scopePath: '', recursive: true, fileMask: '' }, getConfig());
     } catch {
@@ -349,6 +373,8 @@ export class SearchEngine implements vscode.Disposable {
    * 파일 목록을 다시 열거하고 보관 중인 내용을 디스크와 비교한다.
    */
   prepare(): void {
+    clearTimeout(this.startupIndexTimer);
+    this.startupIndexTimer = undefined;
     const now = Date.now();
     if (this.disposed || now - this.lastRevalidate < FRESH_MS) {
       return;
@@ -356,12 +382,16 @@ export class SearchEngine implements vscode.Disposable {
     this.lastRevalidate = now;
     if (this.workspacePaths) {
       this.scheduleEnumerate(0);
+    } else {
+      void this.startIndexing();
     }
     this.worker?.postMessage({ type: 'revalidate', maxBytes: getConfig().maxFileSizeKb * 1024 } satisfies WorkerRequest);
   }
 
   /** 검색어를 입력하기 전에 범위의 파일 목록과 내용을 미리 읽어 둔다. */
   async warm(query: SearchQuery, config: EngineConfig): Promise<void> {
+    clearTimeout(this.startupIndexTimer);
+    this.startupIndexTimer = undefined;
     const source = new vscode.CancellationTokenSource();
     try {
       const target = await this.collectTarget(query, config, source.token);
@@ -411,6 +441,7 @@ export class SearchEngine implements vscode.Disposable {
 
   dispose(): void {
     this.disposed = true;
+    clearTimeout(this.startupIndexTimer);
     clearTimeout(this.changeTimer);
     clearTimeout(this.enumerateTimer);
     this.changedPaths.clear();
