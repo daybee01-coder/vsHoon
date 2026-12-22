@@ -483,6 +483,7 @@
         .find((item) => item.dataset.name === entryName);
       if (!entry || !row) return;
 
+      row.scrollIntoView({ block: 'nearest' });
       const listingId = st.listingId;
       const cell = row.querySelector('.c-name');
       const label = cell.textContent;
@@ -517,7 +518,7 @@
       input.addEventListener('click', (e) => e.stopPropagation());
       input.addEventListener('dblclick', (e) => e.stopPropagation());
       input.addEventListener('contextmenu', (e) => e.stopPropagation());
-      input.addEventListener('blur', () => finish(false, false));
+      input.addEventListener('blur', () => finish(input.value.trim().length > 0 && input.value !== entryName, false));
       input.focus();
       const dot = entryName.lastIndexOf('.');
       input.setSelectionRange(0, !entry.isDirectory && dot > 0 ? dot : entryName.length);
@@ -669,6 +670,9 @@
         st.selected = new Set(visible.filter((entry) => st.selected.has(entry.name)).map((entry) => entry.name));
         st.anchor = visible.findIndex((entry) => st.selected.has(entry.name));
         render(sameDirectory);
+        if (msg.renameName && st.selected.has(msg.renameName)) {
+          beginRename(msg.renameName);
+        }
       },
     };
   }

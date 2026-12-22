@@ -16,3 +16,30 @@ export function pickAvailableName(name: string, existing: Set<string>): string {
   }
   return candidate;
 }
+
+/**
+ * Windows 탐색기의 새 폴더 동작처럼 "새 폴더", "새 폴더 (2)", "새 폴더 (3)" 순으로
+ * 기존 항목과 겹치지 않는 새 폴더 이름을 고른다.
+ */
+export function pickNewFolderName(
+  baseName: string,
+  existingNames: Iterable<string>,
+  caseInsensitive = false
+): string {
+  const normalize = (value: string) => (caseInsensitive ? value.toLowerCase() : value);
+  const taken = new Set<string>();
+  for (const name of existingNames) {
+    taken.add(normalize(name));
+  }
+  if (!taken.has(normalize(baseName))) {
+    return baseName;
+  }
+  let index = 2;
+  while (true) {
+    const candidate = `${baseName} (${index})`;
+    if (!taken.has(normalize(candidate))) {
+      return candidate;
+    }
+    index++;
+  }
+}

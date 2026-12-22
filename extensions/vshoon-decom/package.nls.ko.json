@@ -1,4 +1,5 @@
 {
+	"displayName": "Decom — JAR/Class 디컴파일러",
 	"decom.jarExplorer.displayName": "Decom: Explorer에서 JAR 펼치기",
 	"decom.classViewer.displayName": "Decom: 디컴파일된 Class (읽기 전용)",
 	"decom.openJar.title": "Decom: Explorer에서 JAR 펼치기",

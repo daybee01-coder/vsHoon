@@ -1,15 +1,19 @@
 {
 	"": [
-		"VShoon owns this extension, so no upstream language pack carries its manifest strings.",
+		"VShoon owns this extension, so no upstream language pack carries its strings.",
 		"`npm run sync:i18n` copies this file into the generated pack, named by the translation id",
 		"the extension scanner looks up: `<publisher>.<name>`."
 	],
+	"version": "1.0.0",
 	"contents": {
 		"package": {
-			"displayName": "VShoon 시작 창",
-			"description": "VShoon 시작 창의 동작을 결정하는 설정을 기여합니다.",
-			"configuration.title": "VShoon",
-			"configuration.enabled.description": "열 파일, 폴더, 작업 영역 없이 VShoon을 실행할 때 시작 창을 표시합니다. 비활성화하면 그런 실행도 Workbench를 바로 엽니다. 한 번만 시작 창을 건너뛰려면 `--disable-start-window`를 사용합니다."
+			"displayName": "vs Hoon 시작 창",
+			"description": "vs Hoon 시작 창의 동작을 결정하는 설정을 기여합니다.",
+			"configuration.title": "vs Hoon",
+			"configuration.enabled.description": "열 파일, 폴더, 작업 영역 없이 vs Hoon을 실행할 때 시작 창을 표시합니다. 비활성화하면 그런 실행도 Workbench를 바로 엽니다. 한 번만 시작 창을 건너뛰려면 `--disable-start-window`를 사용합니다."
+		},
+		"bundle": {
+			"Enables the `vshoon` command line in the terminal": "터미널에서 `vshoon` 명령줄을 사용할 수 있게 합니다"
 		}
 	}
 }

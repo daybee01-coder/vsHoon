@@ -1,0 +1,19 @@
+{
+	"": [
+		"VShoon owns this built-in extension, so no upstream language pack carries its strings.",
+		"`npm run sync:i18n` copies this file into the generated Korean language pack so both",
+		"manifest keys (`package`) and `vscode.l10n.t` runtime messages (`bundle`) are localized."
+	],
+	"version": "1.0.0",
+	"contents": {
+		"package": {
+			"displayName": "VShoon UI 확장 샘플",
+			"description": "표준 명령 fallback과 함께 선택적 VShoon 헤더 명령 capability를 시연합니다.",
+			"command.hello.title": "VShoon UI 샘플 실행",
+			"command.hello.tooltip": "번들 VShoon UI capability 샘플 명령을 실행합니다."
+		},
+		"bundle": {
+			"VShoon UI capability sample command ran.": "VShoon UI capability 샘플 명령이 실행되었습니다."
+		}
+	}
+}

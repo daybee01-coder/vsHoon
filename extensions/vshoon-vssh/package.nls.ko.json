@@ -1,3 +1,4 @@
 {
+  "view.sessions": "세션",
   "vssh.closeSidebarOnConnect.description": "SSH 또는 WSL에 연결할 때 기본 사이드바를 접습니다."
 }

@@ -1,7 +1,7 @@
 {
   "name": "vshoon-dbconn",
   "l10n": "./l10n",
-  "displayName": "DBConn — SQL Client for MySQL/MariaDB/PostgreSQL/Oracle",
+  "displayName": "%displayName%",
   "description": "VS Code 통합 데이터베이스 클라이언트. 스키마 인식 자동완성, 커서 위치 쿼리 실행, 하단 결과 그리드, 누수 없는 커넥션 풀/트랜잭션 관리.",
   "version": "0.1.0",
   "publisher": "vshoon",
@@ -48,7 +48,7 @@
       "activitybar": [
         {
           "id": "dbconn",
-          "title": "Database",
+          "title": "%viewsContainer.database%",
           "icon": "resources/database.svg"
         }
       ]

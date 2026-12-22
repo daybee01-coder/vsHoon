@@ -1,3 +1,5 @@
 {
+  "displayName": "DBConn — SQL Client for MySQL/MariaDB/PostgreSQL/Oracle",
+  "viewsContainer.database": "Database",
   "dbconn.dropObjects": "Drop Objects…"
 }

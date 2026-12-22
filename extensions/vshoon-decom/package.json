@@ -1,6 +1,7 @@
 {
   "name": "vshoon-decom",
-  "displayName": "Decom - JAR/Class Decompiler",
+  "l10n": "./l10n",
+  "displayName": "%displayName%",
   "description": "JAR를 압축 해제하지 않고 Explorer에서 탐색하고 Class 파일을 읽기 전용으로 디컴파일하는 VShoon 내장 확장",
   "version": "0.1.0",
   "publisher": "vshoon",

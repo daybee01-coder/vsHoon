@@ -1,3 +1,5 @@
 {
+  "displayName": "DBConn — 데이터베이스 클라이언트",
+  "viewsContainer.database": "데이터베이스",
   "dbconn.dropObjects": "선택한 객체 삭제…"
 }

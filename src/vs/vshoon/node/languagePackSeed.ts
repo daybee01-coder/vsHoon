@@ -76,29 +76,37 @@ export function toVShoonLanguagePacks(manifest: IVShoonLocalizationManifest | un
 	return packs;
 }
 
+function isSameLanguagePack(a: IVShoonLanguagePack | undefined, b: IVShoonLanguagePack): boolean {
+	if (!a || a.hash !== b.hash || a.label !== b.label) {
+		return false;
+	}
+	const aKeys = Object.keys(a.translations ?? {});
+	const bKeys = Object.keys(b.translations);
+	if (aKeys.length !== bKeys.length) {
+		return false;
+	}
+	return bKeys.every(key => a.translations[key] === b.translations[key]);
+}
+
+function isOwnedOnlyByVShoonPack(pack: IVShoonLanguagePack | undefined, shipped: IVShoonLanguagePack): boolean {
+	if (!pack?.extensions?.length) {
+		return true;
+	}
+	const shippedId = shipped.extensions[0]?.extensionIdentifier.id;
+	return Boolean(shippedId) && pack.extensions.every(ext => ext.extensionIdentifier?.id === shippedId);
+}
+
 /**
- * Writes the language pack index that a first run would otherwise not have.
+ * Writes or refreshes the language pack index for VShoon's bundled language packs.
  *
  * The index is normally written by the shared process, which only starts once a workbench window
  * does. A product whose default display language is not English would therefore show its very
  * first screen — the launcher — in English, and stay English until the user had opened a project
- * once and restarted. Seeding the packs VShoon itself ships closes that gap and leaves everything
- * else to upstream: the file is rewritten from the installed extensions as soon as the shared
- * process runs.
- *
- * Only the packs VShoon ships are considered, so the cost is one directory read and one manifest
- * read, and only when the file is missing.
+ * once and restarted. Also, when VShoon ships updated translations or a portable install is moved
+ * to another folder, refreshing any stale VShoon-owned entry here ensures the new translations and
+ * paths take effect on the very first launch while leaving user-installed language packs intact.
  */
 export async function seedVShoonLanguagePacks(userDataPath: string, builtinExtensionsPath: string): Promise<boolean> {
-	const indexPath = join(userDataPath, 'languagepacks.json');
-	try {
-		await fs.access(indexPath);
-
-		return false; // upstream owns it from here
-	} catch {
-		// not written yet, which is the case this exists for
-	}
-
 	let entries: string[];
 	try {
 		entries = await fs.readdir(builtinExtensionsPath);
@@ -106,24 +114,49 @@ export async function seedVShoonLanguagePacks(userDataPath: string, builtinExten
 		return false;
 	}
 
-	const packs: { [language: string]: IVShoonLanguagePack } = {};
+	const shippedPacks: { [language: string]: IVShoonLanguagePack } = {};
 	for (const entry of entries.filter(name => name.startsWith(VSHOON_LANGUAGE_PACK_PREFIX))) {
 		const extensionPath = join(builtinExtensionsPath, entry);
 		try {
 			const manifest = JSON.parse(await fs.readFile(join(extensionPath, 'package.json'), 'utf8')) as IVShoonLocalizationManifest;
-			Object.assign(packs, toVShoonLanguagePacks(manifest, extensionPath));
+			Object.assign(shippedPacks, toVShoonLanguagePacks(manifest, extensionPath));
 		} catch {
 			continue; // a pack that cannot be read is one the product does without
 		}
 	}
 
-	if (Object.keys(packs).length === 0) {
+	if (Object.keys(shippedPacks).length === 0) {
+		return false;
+	}
+
+	const indexPath = join(userDataPath, 'languagepacks.json');
+	let existingPacks: { [language: string]: IVShoonLanguagePack } = {};
+	try {
+		const raw = await fs.readFile(indexPath, 'utf8');
+		const parsed = JSON.parse(raw);
+		if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+			existingPacks = parsed as { [language: string]: IVShoonLanguagePack };
+		}
+	} catch {
+		// not written yet or unreadable; seed fresh below
+	}
+
+	let changed = false;
+	for (const [language, shipped] of Object.entries(shippedPacks)) {
+		const current = existingPacks[language];
+		if (!current || (isOwnedOnlyByVShoonPack(current, shipped) && !isSameLanguagePack(current, shipped))) {
+			existingPacks[language] = shipped;
+			changed = true;
+		}
+	}
+
+	if (!changed) {
 		return false;
 	}
 
 	try {
 		await fs.mkdir(userDataPath, { recursive: true });
-		await fs.writeFile(indexPath, JSON.stringify(packs), 'utf8');
+		await fs.writeFile(indexPath, JSON.stringify(existingPacks), 'utf8');
 
 		return true;
 	} catch {

@@ -1,6 +1,6 @@
 {
   "name": "vshoon-vsearch",
-  "displayName": "VSearch - IntelliJ Style Find in Files",
+  "displayName": "VSearch — 전체 파일 검색",
   "description": "IntelliJ IDEA의 Find in Path 처럼 동작하는 통합 검색/치환 패널",
   "version": "0.1.1",
   "publisher": "vshoon",

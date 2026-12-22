@@ -29,6 +29,28 @@
 			"vshoonStartWindow.openingWindow": "창 여는 중...",
 			"vshoonStartWindow.requestFailed": "요청을 완료하지 못했습니다."
 		},
+		"vs/vshoon/browser/fileDialog/vshoonFileDialog": {
+			"vshoon.fileDialog.save": "파일 저장",
+			"vshoon.fileDialog.open": "파일 또는 폴더 선택",
+			"vshoon.fileDialog.path": "경로",
+			"vshoon.fileDialog.saveButton": "저장",
+			"vshoon.fileDialog.openButton": "열기",
+			"vshoon.fileDialog.cancel": "취소",
+			"vshoon.fileDialog.close": "닫기",
+			"vshoon.fileDialog.back": "뒤로",
+			"vshoon.fileDialog.forward": "앞으로",
+			"vshoon.fileDialog.home": "홈",
+			"vshoon.fileDialog.parent": "상위 폴더",
+			"vshoon.fileDialog.refresh": "새로 고침",
+			"vshoon.fileDialog.newFolderName": "새 폴더 이름",
+			"vshoon.fileDialog.newFolderPlaceholder": "새 폴더",
+			"vshoon.fileDialog.invalidFolderName": "올바른 폴더 이름을 입력하세요.",
+			"vshoon.fileDialog.createFolderFailed": "폴더를 만들 수 없습니다.",
+			"vshoon.fileDialog.newFolder": "새 폴더",
+			"vshoon.fileDialog.loading": "불러오는 중…",
+			"vshoon.fileDialog.unavailable": "폴더를 열 수 없습니다.",
+			"vshoon.fileDialog.empty": "이 폴더는 비어 있습니다."
+		},
 		"vs/vshoon/browser/uiExtensionPoint": {
 			"vshoon.ui.headerCommands": "VShoon이 소유한 작업 영역 헤더 슬롯에 명령 동작을 기여합니다.",
 			"vshoon.ui.headerCommands.version": "VShoon 헤더 명령 capability 버전입니다.",
@@ -42,7 +64,12 @@
 			"vshoon.ui.modalWebviews.version": "VShoon 모달 웹뷰 capability 버전입니다.",
 			"vshoon.ui.modalWebviews.viewType": "모달 편집기로 열 웹뷰 패널 형식입니다.",
 			"vshoon.ui.modalWebviews.permissionRequired": "VShoon 모달 웹뷰는 현재 번들 확장에만 제공됩니다.",
-			"vshoon.ui.modalWebviews.presentation": "이 패널을 별도 데스크톱 창으로 엽니다."
+			"vshoon.ui.modalWebviews.presentation": "이 패널을 별도 데스크톱 창으로 엽니다.",
+			"vshoon.ui.modalWebviews.size": "다른 선언된 모달 웹뷰와 별도로 유지되는 초기 모달 크기입니다.",
+			"vshoon.ui.osFileDrops": "운영체제에서 끌어 놓은 파일을 받는 번들 웹뷰를 선언합니다.",
+			"vshoon.ui.osFileDrops.version": "VShoon OS 파일 드롭 capability 버전입니다.",
+			"vshoon.ui.osFileDrops.viewType": "운영체제에서 끌어 놓은 파일을 받는 웹뷰입니다.",
+			"vshoon.ui.osFileDrops.permissionRequired": "VShoon OS 파일 드롭은 현재 번들 확장에만 제공됩니다."
 		},
 		"vs/vshoon/browser/editorTabFilter": {
 			"vshoonEditorTabFilter.category": "편집기 탭",
@@ -59,6 +86,55 @@
 			"vshoon.taskbar.newWindowDesc": "프로젝트 선택 화면을 엽니다",
 			"vshoon.taskbar.newEmptyWindow": "새 빈 창",
 			"vshoon.taskbar.newEmptyWindowDesc": "새 빈 창을 엽니다"
+		},
+		"vs/platform/environment/node/argv": {
+			"startWindow": "VShoon 시작 창 프로젝트 선택기를 엽니다.",
+			"disableStartWindow": "VShoon 시작 창을 건너뛰고 Workbench를 바로 엽니다."
+		},
+		"vs/platform/menubar/electron-main/menubar": {
+			"miCancellingUpdate": "업데이트 취소 중..."
+		},
+		"vs/workbench/browser/parts/titlebar/menubarControl": {
+			"cancellingUpdate": "업데이트 취소 중..."
+		},
+		"vs/workbench/electron-browser/actions/windowActions": {
+			"focusWindow": "창에 포커스"
+		},
+		"vs/workbench/contrib/modernUI/browser/modernUI.contribution": {
+			"layoutDensity": "레이아웃 밀도",
+			"layoutDensityDefault": "기본값",
+			"layoutDensityCompact": "콤팩트"
+		},
+		"vs/workbench/contrib/agentsVoice/browser/transcriptsView/voiceEventStream.contribution": {
+			"voiceEventStream.refresh": "새로 고침",
+			"voiceEventStream.copy": "이벤트 스트림 복사",
+			"agentsVoice.showEventStream.menu": "음성 이벤트 스트림 표시"
+		},
+		"vs/workbench/contrib/chat/browser/agentPluginCommands": {
+			"chat.category": "채팅"
+		},
+		"vs/workbench/contrib/debug/browser/debugEditorActions": {
+			"miDisassemblyView": "디스어셈블리 보기(&&D)",
+			"miLogPoint": "로그포인트(&&L)...",
+			"mitogglesource": "소스 토글(&&T)"
+		},
+		"vs/workbench/services/dialogs/browser/fileDialogService": {
+			"openRemote": "원격 열기(&&O)...",
+			"learnMore": "자세히 알아보기(&&L)",
+			"openFiles": "파일 열기(&&F)..."
+		},
+		"vs/workbench/services/localization/browser/localeService": {
+			"reload": "다시 로드(&&R)"
+		},
+		"vs/workbench/services/remote/browser/remoteAgentService": {
+			"reload": "다시 로드(&&R)"
+		},
+		"vs/sessions/browser/parts/menubar.contribution": {
+			"mSelection": "선택 영역(&&S)"
+		},
+		"vs/sessions/contrib/changes/browser/changesetReviewActions": {
+			"changeset.notviewed": "보지 않음으로 표시",
+			"changeset.viewed": "본 것으로 표시"
 		}
 	}
 }

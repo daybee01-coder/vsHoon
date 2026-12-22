@@ -12,6 +12,7 @@
  * step and is picked up by the build like any other built-in extension.
  */
 
+import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fail, git, readLock, repoRoot } from './core-paths.mjs';
@@ -90,12 +91,13 @@ function generateExtension({ id, source, extension }) {
 	cpSync(join(cacheDir, 'LICENSE.md'), join(target, 'LICENSE.md'));
 	const ownStrings = mergeVShoonStrings(id, join(target, 'translations', 'main.i18n.json'));
 	const ownExtensions = copyVShoonExtensionStrings(id, target);
+	const ownDigest = computeOwnTranslationsDigest(id);
 
 	const manifest = {
 		name: extension.split('/').pop(),
 		displayName: `${localization.languageName} Language Pack`,
 		description: `${localization.languageName} language pack for VShoon.`,
-		version: upstream.version,
+		version: ownDigest ? `${upstream.version}-vshoon.${ownDigest}` : upstream.version,
 		publisher: 'vshoon',
 		license: 'MIT',
 		engines: { vscode: `^${lock.upstream.version}` },
@@ -182,6 +184,31 @@ function copyVShoonExtensionStrings(language, target) {
 	}
 
 	return bundles.length;
+}
+
+/**
+ * Hashes VShoon's own translation files for `language` so that updating VShoon strings or
+ * extension manifests bumps the generated pack's version and invalidates `clp/<hash>.<lang>`.
+ */
+function computeOwnTranslationsDigest(language) {
+	const hash = createHash('sha256');
+	let count = 0;
+
+	const ownMain = join(repoRoot, 'i18n', language, 'vshoon.i18n.json');
+	if (existsSync(ownMain)) {
+		hash.update('main\0').update(readFileSync(ownMain));
+		count++;
+	}
+
+	const ownDir = join(repoRoot, 'i18n', language, 'extensions');
+	if (existsSync(ownDir)) {
+		for (const bundle of readdirSync(ownDir).filter(entry => entry.endsWith(TRANSLATION_SUFFIX)).sort()) {
+			hash.update(`ext:${bundle}\0`).update(readFileSync(join(ownDir, bundle)));
+			count++;
+		}
+	}
+
+	return count > 0 ? hash.digest('hex').slice(0, 8) : undefined;
 }
 
 /**

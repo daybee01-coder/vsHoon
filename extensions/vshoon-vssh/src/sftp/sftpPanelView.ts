@@ -4,6 +4,7 @@ import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { Client } from 'ssh2';
+import { pickNewFolderName } from '../common/naming';
 import { SessionProfile } from '../sessions/types';
 import { connect } from '../ssh/connection';
 import { HostKeyStore } from '../ssh/hostKeyStore';
@@ -528,7 +529,7 @@ export class SftpPanelView implements vscode.WebviewViewProvider {
     await this.listPane('remote');
   }
 
-  private async listPane(pane: Pane, selectedName?: string): Promise<void> {
+  private async listPane(pane: Pane, selectedName?: string, renameName?: string): Promise<void> {
     const view = this.view;
     if (!view) return;
     const id = ++this.listingRequests[pane];
@@ -543,14 +544,14 @@ export class SftpPanelView implements vscode.WebviewViewProvider {
         pane,
         path: '',
         entries: [],
-        error: '연결된 세션이 없습니다. Sessions 뷰에서 세션에 연결하세요.',
+        error: '연결된 세션이 없습니다. 세션 뷰에서 세션에 연결하세요.',
       });
       return;
     }
     try {
       const entries = await session.readdir(dir);
       if (!isCurrent()) return;
-      this.publishListing(pane, id, dir, session, entries, selectedName);
+      this.publishListing(pane, id, dir, session, entries, selectedName, renameName);
     } catch (err) {
       if (!isCurrent()) return;
       delete this.paneListings[pane];
@@ -559,10 +560,13 @@ export class SftpPanelView implements vscode.WebviewViewProvider {
   }
 
   private publishListing(
-    pane: Pane, id: number, directory: string, session: FileSession, entries: RemoteEntry[], selectedName?: string
+    pane: Pane, id: number, directory: string, session: FileSession, entries: RemoteEntry[],
+    selectedName?: string, renameName?: string
   ): void {
     this.paneListings[pane] = { id, directory, session, entries: new Map(entries.map(entry => [entry.name, entry])) };
-    this.post({ type: 'list', pane, path: directory, entries, listingId: id, sessionId: session.id, selectedName });
+    this.post({
+      type: 'list', pane, path: directory, entries, listingId: id, sessionId: session.id, selectedName, renameName
+    });
   }
 
   private isListingLocationCurrent(pane: Pane, listing: PaneListing): boolean {
@@ -678,20 +682,56 @@ export class SftpPanelView implements vscode.WebviewViewProvider {
 
   private async mkdirInteractive(pane: Pane): Promise<void> {
     const session = this.sessionFor(pane);
-    if (!session) return;
-    const name = await vscode.window.showInputBox({
-      title: 'VSsh: 새 폴더 이름',
-      ignoreFocusOut: true,
-      validateInput: (v) => this.leafNameError(v),
-    });
-    if (!name) return;
+    if (!session || this.busyPanes.has(pane)) return;
+    const directory = pane === 'local' ? this.localPath : this.remotePath;
+    const join = pane === 'local' ? path.join : joinRemotePath;
+    const caseInsensitive = pane === 'local' && process.platform === 'win32';
+    const baseName = vscode.l10n.t('New Folder');
+
+    this.busyPanes.add(pane);
     try {
-      await session.mkdir(this.childPath(pane, name));
+      const existingNames = new Set<string>();
+      try {
+        for (const entry of await session.readdir(directory)) {
+          existingNames.add(entry.name);
+        }
+      } catch {
+        const cached = this.paneListings[pane];
+        if (cached && cached.directory === directory && cached.session === session) {
+          for (const entryName of cached.entries.keys()) {
+            existingNames.add(entryName);
+          }
+        }
+      }
+
+      let createdName: string | undefined;
+      for (let attempt = 0; attempt < 20; attempt++) {
+        const candidate = pickNewFolderName(baseName, existingNames, caseInsensitive);
+        try {
+          await session.mkdir(join(directory, candidate));
+          createdName = candidate;
+          break;
+        } catch (err) {
+          if (isAlreadyExistsError(err) && attempt < 19) {
+            existingNames.add(candidate);
+            continue;
+          }
+          throw err;
+        }
+      }
+      if (!createdName) return;
+
+      const stillHere = pane === 'local'
+        ? this.localPath === directory
+        : this.remoteSession === session && this.remotePath === directory;
+      if (stillHere) {
+        await this.listPane(pane, createdName, createdName);
+      }
     } catch (err) {
       vscode.window.showErrorMessage(`VSsh: 폴더 생성 실패 - ${describe(err)}`);
-      return;
+    } finally {
+      this.busyPanes.delete(pane);
     }
-    await this.listPane(pane);
   }
 
   private async renameEntry(pane: Pane, listingId: number, name: string, newName: string): Promise<void> {
@@ -1711,4 +1751,12 @@ export class SftpPanelView implements vscode.WebviewViewProvider {
 
 function describe(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
+}
+
+function isAlreadyExistsError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const code = (err as NodeJS.ErrnoException).code;
+  if (code === 'EEXIST') return true;
+  const message = err instanceof Error ? err.message : String(err);
+  return /file exists|already exists/i.test(message);
 }

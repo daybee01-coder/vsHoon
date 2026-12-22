@@ -50,7 +50,7 @@
       "vssh": [
         {
           "id": "vssh.sessions",
-          "name": "Sessions"
+          "name": "%view.sessions%"
         }
       ],
       "vssh-panel": [

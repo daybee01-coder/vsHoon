@@ -15,6 +15,9 @@
 /native/vshoon-win-ime/build/
 /src/vs/vshoon/electron-main/vshoon_win_ime.node
 
+# Archived / on-hold prototypes isolated from the main product tree.
+/archive/
+
 node_modules/
 /out*/
 # Windows package output. Produced by `npm run core -- run gulp vscode-win32-x64`.

@@ -342,3 +342,12 @@ Windows 개발 빌드에서 BlockNote 전환을 검증했다. 탐색기와 편�
   - 하얀 화면 제거 (`VSH-0015` 확장): 시작 창에서 여는 새 Workbench 창에 `vshoonDeferShow`를 적용해 `show: false`·`backgroundThrottling: false` 상태로 백그라운드 초기화하고, Workbench 레이아웃 준비(`setReady()`) 시점에 스로틀링을 복구하며 한 번에 표시·포커스한 직후 시작 창을 주차/정리(6초 안전 타임아웃·오류/`focus()` 즉시 표시 포함). 시작 창은 클릭 즉시 `{0} 여는 중...`/`창 여는 중...` 로딩 피드백을 표시하고 중복 클릭을 방지.
   - 부팅 캐싱·인덱싱 백그라운드 분리: `vshoon-vsearch`와 `vshoon-decom`의 `activationEvents`를 `*` → `onStartupFinished`로 전환. `vshoon-vsearch`는 활성화 후 1.5초 유휴 지연 뒤 백그라운드 인덱싱을 시작(검색창 열기·검색 실행 시 즉시 선점)하고 `searchWorker` 예열 슬라이스 사이에 16ms 양보 추가. `vshoon-decom`은 Java 프리로드를 2초 유휴 지연·8개 배치 양보로 분리(Ctrl+클릭/F12 요청 시 즉시 선점)하고 Java 소스가 없는 프로젝트의 JAR 선제 스캔을 생략. `vshoon-spring`은 비대화형 자동 탐지를 1.5초 지연하고 파일 읽기 동시성을 8로 제한.
   - 검증: `npm run typecheck`, `npm run lint`, `npm run layers`, `npm run sync:check -- --offline`, 단위 테스트 160건(`npm test` 71건, `test:vsearch` 17건, `test:decom` 55건, `test:spring` 17건), Windows 개발 빌드 스모크(`smoke:start-window`, `smoke:java-search`), 런타임 검증(새 Workbench `created` 시 `newVisible: false` → `setReady()` `newWindowShow` → 7ms 뒤 `startWindowHide`, `vshoon-vsearch`/`vshoon-decom` 모두 `startup: false, activationEvent: 'onStartupFinished'`) 통과.
+
+## 31. vs hoon 고도화
+- vssh sftp 패널에서 새폴더 시 윈도우탐색기처럼 동작(패널안에서 폴더 생성 후 폴더 명 입력 받기)
+- 영문 메뉴 한글화
+- 모바일에서도 지금 만든 플러그인 vssh vsmm vsconn 을쓸수있는 환경을 만들고싶은데 의견을 제시해봐
+- [x] VSsh SFTP 새 폴더 인라인 생성 — 상단 입력창 대신 현재 패널에 `새 폴더`(`새 폴더 (2)`, …)를 즉시 생성하고 목록을 스크롤·선택한 뒤 인라인 이름 입력 모드로 진입(`Enter`/포커스 아웃 시 확정, `Esc` 시 기본 이름 유지, `EEXIST`/중복 충돌 자동 회피)
+- [x] 영문 메뉴·UI 한글화 및 언어 팩 캐시 갱신 — 누락된 `vshoonFileDialog`·`uiExtensionPoint`·코어 메뉴 문자열을 `i18n/ko/vshoon.i18n.json`에 추가하고, `vshoon-vssh`·`vshoon-dbconn`·`vshoon-decom`·`vshoon-spring`·`vshoon-ui-sample`·`vshoon-start`의 한국어 언어 팩 번들(`i18n/ko/extensions/*.i18n.json`) 완비 및 `Sessions`→`세션`, `Database`→`데이터베이스` 한글화. `sync:i18n`이 자체 번역 해시를 버전에 포함하고 `seedVShoonLanguagePacks`가 기존 `languagepacks.json`의 구버전/이동 경로 항목을 자동 갱신해 업그레이드 첫 실행부터 즉시 반영
+- [x] 검증: `npm run sync:i18n`, `npm run build`, `npm run typecheck`, `npm run lint`, `npm run layers`, `npm run sync:check -- --offline`, `npm run smoke:start-window`, 단위 테스트 546건(`npm test` 72건, `vssh` 21건, `dbconn` 351건, `decom` 55건, `spring` 17건, `vsmm` 30건) 통과
+- [보류] 모바일 환경(VSsh·VSMM·DBConn) 구축 아키텍처 및 방식 D-2 웹/PWA 데모 — 소스 격리 보관: `archive/vshoon-hub-demo/` (`ARCHIVE.md`, `mobile-architecture-proposal.md`)
