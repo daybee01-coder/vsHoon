@@ -213,6 +213,7 @@ type IconKind =
 	| 'paste'
 	| 'rename'
 	| 'link'
+	| 'reload'
 	| 'spacer';
 
 function icon(kind: IconKind): SVGSVGElement {
@@ -322,6 +323,10 @@ function icon(kind: IconKind): SVGSVGElement {
 			addPath('M6.75 9.25 9.25 6.75');
 			addPath('M5.5 7.5 4 9a2.47 2.47 0 0 0 3.5 3.5L9 11');
 			addPath('M10.5 8.5 12 7a2.47 2.47 0 0 0-3.5-3.5L7 5');
+			break;
+		case 'reload':
+			addPath('M13 8a5 5 0 1 1-1.35-3.42');
+			addPath('M13 3.25v2.75h-2.75');
 			break;
 		case 'spacer':
 			break;
@@ -653,6 +658,17 @@ function openRowMoreMenu(anchor: PopoverAnchor, id: string): void {
 	const allPinned = targets.length > 0 && targets.every(targetId => noteById.get(targetId)?.pinned);
 	const countSuffix = targets.length > 1 ? ` (${targets.length})` : '';
 	const items: PopoverItem[] = [
+		{
+			type: 'item',
+			label: labels.reloadNote,
+			icon: 'reload',
+			onSelect: () => {
+				if (root) {
+					vscode.postMessage({ type: 'reloadNote', root, id });
+				}
+			}
+		},
+		{ type: 'divider' },
 		{ type: 'item', label: labels.addSubNote, icon: 'plus', onSelect: () => begin('newChildNote', id, undefined, 'markdown') },
 		{ type: 'item', label: labels.addSubTextNote, icon: 'textNote', onSelect: () => begin('newChildNote', id, undefined, 'text') },
 		{
@@ -768,6 +784,16 @@ function openRootContextMenu(anchor: PopoverAnchor): void {
 		{ type: 'item', label: labels.newNote, icon: 'newNote', onSelect: () => begin('newNote', '', undefined, 'markdown') },
 		{ type: 'item', label: labels.newTextNote, icon: 'textNote', onSelect: () => begin('newNote', '', undefined, 'text') },
 		{ type: 'divider' },
+		{
+			type: 'item',
+			label: labels.reloadAll,
+			icon: 'reload',
+			onSelect: () => {
+				if (root) {
+					vscode.postMessage({ type: 'reloadAll', root });
+				}
+			}
+		},
 		{ type: 'item', label: labels.converter, icon: 'converter', onSelect: () => vscode.postMessage({ type: 'openConverter' }) }
 	];
 	if (clipboard && clipboard.ids.length > 0) {

@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { randomBytes } from 'node:crypto';
-import { lstat, readdir, readFile, realpath, unlink, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readdir, readFile, realpath, unlink, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import * as vscode from 'vscode';
@@ -35,6 +35,7 @@ import {
 	type NoteFileTimestamps,
 	type NotesMeta
 } from './hierarchy';
+import { contentRevisionHash, DEFAULT_HTOOLS_SERVER_URL, normalizedContentRevisionHash, shouldPromptExternalReload, VsmmHtoolsSyncClient } from './htoolsSync';
 import { buildNoteFileName, defaultNoteName, extractHeadingTitle, extractNoteFilePrefix, formatNoteFilePrefix, isTextNote, legacyPageExtension, newPage, noteContentToPlainText, noteFormat, noteLinkHref, noteName, noteSuffix, pageExtension, plainTextToBlocksDocument, replaceHeadingTitle, resolveNewNoteTarget, resolveRenameTarget, sanitizeHeadingFileName, stripNoteFilePrefix, textChange, textPageExtension, validName } from './page';
 import type { InlineAction, NoteFormat, NoteSortOption, TreeRequest, TreeResponse } from './protocol';
 import { configureWebview } from './webview';
@@ -62,6 +63,16 @@ export class Notes implements vscode.WebviewViewProvider, vscode.Disposable {
 	private meta: NotesMeta = emptyMeta();
 	private metaQueue: Promise<unknown> = Promise.resolve();
 	private readonly syncingPaths = new Set<string>();
+	private readonly pullingPaths = new Set<string>();
+	private readonly promptingIds = new Set<string>();
+	private readonly ignoredReloadRev = new Map<string, string>();
+	private readonly knownSavedRev = new Map<string, string>();
+	private readonly pendingPushes = new Map<string, Promise<void>>();
+	private readonly pendingSaves = new Map<string, Promise<void>>();
+	private readonly htoolsSync: VsmmHtoolsSyncClient;
+	private windowWasBlurred = false;
+	private lastActiveNoteId: string | undefined;
+	private lastSyncWarningAt = 0;
 	private sort: NoteSortOption = defaultSortOption;
 	private selectedIds: string[] = [];
 	private activeTextNote: boolean | undefined;
@@ -70,19 +81,59 @@ export class Notes implements vscode.WebviewViewProvider, vscode.Disposable {
 		private readonly context: vscode.ExtensionContext,
 		private readonly openNote: (uri: vscode.Uri, options?: { preserveFocus?: boolean }) => Promise<void>,
 		private readonly openConverter: () => void,
-		private readonly copyMarkdownHandler: (uri: vscode.Uri) => Promise<void>
+		private readonly copyMarkdownHandler: (uri: vscode.Uri) => Promise<void>,
+		private readonly reloadEditorHandler?: (uri: vscode.Uri) => void
 	) {
+		this.htoolsSync = new VsmmHtoolsSyncClient(() => {
+			const vsmmCfg = vscode.workspace.getConfiguration('vshoon.vsmm.htools');
+			const htoolsCfg = vscode.workspace.getConfiguration('vshoon.htools');
+			const rawUrl = vsmmCfg.get<string>('serverUrl', '').trim()
+				|| htoolsCfg.get<string>('serverUrl', DEFAULT_HTOOLS_SERVER_URL);
+			return {
+				enabled: vsmmCfg.get<boolean>('enabled', false),
+				serverUrl: rawUrl,
+				apiToken: vsmmCfg.get<string>('apiToken', '')
+			};
+		});
 		this.sort = normalizeSortOption(context.globalState.get<NoteSortOption>(sortKey));
 		this.setFolder(context.globalState.get<string>(folderKey));
 		this.tabListener = vscode.Disposable.from(
 			vscode.window.tabGroups.onDidChangeTabs(() => this.sendActiveNote()),
 			vscode.window.tabGroups.onDidChangeTabGroups(() => this.sendActiveNote()),
-			vscode.window.onDidChangeActiveTextEditor(() => this.sendActiveNote()),
-			vscode.workspace.onDidSaveTextDocument(document => {
-				void this.syncFilenameFromHeading(document.uri, document.getText());
-				if (this.folder && isWithin(this.folder, document.uri.fsPath) && this.sort.by === 'modified') {
-					this.refresh();
+			vscode.window.onDidChangeActiveTextEditor(editor => {
+				const prevId = this.lastActiveNoteId;
+				this.sendActiveNote();
+				const nextId = editor ? this.idForUri(editor.document.uri) : undefined;
+				if (nextId && nextId !== prevId) {
+					void this.checkExternalChangeAndPrompt(nextId);
 				}
+			}),
+			vscode.window.onDidChangeWindowState(state => {
+				if (!state.focused) {
+					this.windowWasBlurred = true;
+				} else if (this.windowWasBlurred) {
+					this.windowWasBlurred = false;
+					void this.checkActiveNoteOnFocus();
+				}
+			}),
+			vscode.workspace.onDidOpenTextDocument(document => {
+				const id = this.idForUri(document.uri);
+				if (id && !this.knownSavedRev.has(id)) {
+					this.knownSavedRev.set(id, normalizedContentRevisionHash(document.getText()));
+				}
+			}),
+			vscode.workspace.onDidSaveTextDocument(document => {
+				const id = this.idForUri(document.uri);
+				if (!id) {
+					return;
+				}
+				const task = this.handleSavedDocument(document);
+				this.pendingSaves.set(id, task);
+				void task.finally(() => {
+					if (this.pendingSaves.get(id) === task) {
+						this.pendingSaves.delete(id);
+					}
+				});
 			})
 		);
 	}
@@ -131,6 +182,8 @@ export class Notes implements vscode.WebviewViewProvider, vscode.Disposable {
 			unpinFavorite: vscode.l10n.t("Unpin from Favorites"),
 			deleteNote: vscode.l10n.t("Delete note"),
 			rename: vscode.l10n.t("Rename"),
+			reloadNote: vscode.l10n.t("Reload Note"),
+			reloadAll: vscode.l10n.t("Reload All from Server"),
 			convertToText: vscode.l10n.t("Convert to Text Note (.txt)"),
 			convertToMarkdown: vscode.l10n.t("Convert to Markdown Note (.md)"),
 			duplicate: vscode.l10n.t("Duplicate"),
@@ -210,6 +263,8 @@ export class Notes implements vscode.WebviewViewProvider, vscode.Disposable {
 		this.folder = folder;
 		this.meta = emptyMeta();
 		this.selectedIds = [];
+		this.knownSavedRev.clear();
+		this.ignoredReloadRev.clear();
 		this.watcher?.dispose();
 		this.watcher = undefined;
 		void vscode.commands.executeCommand('setContext', 'vshoon.vsmm.hasFolder', !!folder);
@@ -241,6 +296,7 @@ export class Notes implements vscode.WebviewViewProvider, vscode.Disposable {
 		const activeId = this.folder && uri?.scheme === 'file' && isWithin(this.folder, uri.fsPath)
 			? relative(this.folder, uri.fsPath).split(sep).join('/')
 			: undefined;
+		this.lastActiveNoteId = activeId;
 		const nextActiveTextNote = !!activeId && isTextNote(activeId);
 		if (this.activeTextNote !== nextActiveTextNote) {
 			this.activeTextNote = nextActiveTextNote;
@@ -345,6 +401,12 @@ export class Notes implements vscode.WebviewViewProvider, vscode.Disposable {
 					if (request.format === 'text' || request.format === 'markdown') {
 						await this.convertFormat(request.id, request.format);
 					}
+					break;
+				case 'reloadNote':
+					await this.reloadNote(request.id);
+					break;
+				case 'reloadAll':
+					await this.reloadAllFromServer();
 					break;
 				case 'selection':
 					if (Array.isArray(request.ids)) {
@@ -580,7 +642,8 @@ export class Notes implements vscode.WebviewViewProvider, vscode.Disposable {
 
 		const newId = relative(root, targetPath).split(sep).join('/');
 		const uid = generateUid();
-		await this.mutateMeta(root, meta => addNoteToMeta(meta, newId, parentId, uid));
+		const nextMeta = await this.mutateMeta(root, meta => addNoteToMeta(meta, newId, parentId, uid));
+		void this.pushNoteQuietly(newId, initialContent, nextMeta);
 		if (root === this.folder) {
 			this.send({ type: 'reveal', id: newId, focus: false });
 			await this.openNote(vscode.Uri.file(targetPath));
@@ -637,8 +700,10 @@ export class Notes implements vscode.WebviewViewProvider, vscode.Disposable {
 		try {
 			await this.saveDirtyDocument(originalPath);
 			if (resolved.format === originalFormat) {
-				await this.renameAndUpdateMeta(root, id, newId, () => this.renameFile(originalPath, targetPath));
+				const updatedMeta = await this.renameAndUpdateMeta(root, id, newId, () => this.renameFile(originalPath, targetPath));
 				await this.updateNoteHeading(targetPath, resolved.name);
+				const renamedContent = await readFile(targetPath, 'utf8').catch(() => undefined);
+				void this.renameNoteQuietly(id, newId, renamedContent, updatedMeta);
 				if (root === this.folder) {
 					this.selectedIds = this.selectedIds.map(item => item === id ? newId : item);
 					this.send({ type: 'reveal', id: newId, previous: id, focus: focusTree });
@@ -653,7 +718,7 @@ export class Notes implements vscode.WebviewViewProvider, vscode.Disposable {
 				? noteContentToPlainText(sourceContent, originalSuffix)
 				: plainTextToBlocksDocument(sourceContent, resolved.name);
 
-			await this.renameAndUpdateMeta(root, id, newId, async () => {
+			const convertedMeta = await this.renameAndUpdateMeta(root, id, newId, async () => {
 				if (oldKey !== newKey && await lstat(targetPath).catch(error => {
 					if ((error as NodeJS.ErrnoException)?.code !== 'ENOENT') {
 						throw error;
@@ -671,6 +736,7 @@ export class Notes implements vscode.WebviewViewProvider, vscode.Disposable {
 					throw error;
 				}
 			});
+			void this.renameNoteQuietly(id, newId, convertedContent, convertedMeta);
 
 			if (root === this.folder) {
 				this.selectedIds = this.selectedIds.map(item => item === id ? newId : item);
@@ -717,7 +783,7 @@ export class Notes implements vscode.WebviewViewProvider, vscode.Disposable {
 		}
 		let moved: string[] = [];
 		let firstConflictName: string | undefined;
-		await this.mutateMeta(root, meta => {
+		const updatedMeta = await this.mutateMeta(root, meta => {
 			const roots = topLevelSelectedIds(meta, cleanIds);
 			let next = meta;
 			for (const id of roots) {
@@ -742,6 +808,9 @@ export class Notes implements vscode.WebviewViewProvider, vscode.Disposable {
 		});
 		if (!moved.length && firstConflictName) {
 			throw new Error(vscode.l10n.t("A note named “{0}” already exists.", firstConflictName));
+		}
+		if (moved.length) {
+			void this.pushMetaQuietly(updatedMeta);
 		}
 		if (root === this.folder && moved.length) {
 			this.send({ type: 'reveal', id: moved[0], ids: moved, focus: true });
@@ -823,13 +892,23 @@ export class Notes implements vscode.WebviewViewProvider, vscode.Disposable {
 			createdRootIds.push(createdId);
 		}
 
-		await this.mutateMeta(root, current => {
+		const nextMeta = await this.mutateMeta(root, current => {
 			let next = current;
 			for (const created of createdEntries) {
 				next = addNoteToMeta(next, created.id, created.parent, created.uid);
 			}
 			return next;
 		});
+		if (this.htoolsSync.isEnabled()) {
+			void (async () => {
+				for (const created of createdEntries) {
+					const content = await readFile(join(root, created.id), 'utf8').catch(() => undefined);
+					if (content !== undefined) {
+						await this.pushNoteQuietly(created.id, content, nextMeta);
+					}
+				}
+			})();
+		}
 
 		if (root === this.folder && createdRootIds.length) {
 			this.selectedIds = [...createdRootIds];
@@ -846,13 +925,14 @@ export class Notes implements vscode.WebviewViewProvider, vscode.Disposable {
 		for (const id of cleanIds) {
 			await this.checkedNote(id);
 		}
-		await this.mutateMeta(root, meta => {
+		const nextMeta = await this.mutateMeta(root, meta => {
 			let next = meta;
 			for (const id of cleanIds) {
 				next = setFavoriteInMeta(next, id, pinned);
 			}
 			return next;
 		});
+		void this.pushMetaQuietly(nextMeta);
 		if (root === this.folder) {
 			this.refresh();
 		}
@@ -898,6 +978,7 @@ export class Notes implements vscode.WebviewViewProvider, vscode.Disposable {
 			await vscode.workspace.fs.delete(vscode.Uri.file(filePath), { useTrash: true });
 		}
 		await this.mutateMeta(root, current => removeNotesFromMeta(current, targets));
+		void this.deleteNotesQuietly(targets);
 		const removedSet = new Set(targets);
 		this.selectedIds = this.selectedIds.filter(id => !removedSet.has(id));
 		this.refresh();
@@ -1045,7 +1126,8 @@ export class Notes implements vscode.WebviewViewProvider, vscode.Disposable {
 		const content = markdown.trim() ? markdown : `# ${stem}\n`;
 		const targetPath = await this.writeUniqueNoteFile(root, stem, legacyPageExtension, content);
 		const newId = relative(root, targetPath).split(sep).join('/');
-		await this.mutateMeta(root, current => addNoteToMeta(current, newId, null, generateUid()));
+		const nextMeta = await this.mutateMeta(root, current => addNoteToMeta(current, newId, null, generateUid()));
+		void this.pushNoteQuietly(newId, content, nextMeta);
 		if (root === this.folder) {
 			this.send({ type: 'reveal', id: newId, focus: false });
 			await this.openNote(vscode.Uri.file(targetPath));
@@ -1064,11 +1146,352 @@ export class Notes implements vscode.WebviewViewProvider, vscode.Disposable {
 		const stem = noteName(this.nextDefaultName(meta, 'text'));
 		const targetPath = await this.writeUniqueNoteFile(root, stem, textPageExtension, text);
 		const newId = relative(root, targetPath).split(sep).join('/');
-		await this.mutateMeta(root, current => addNoteToMeta(current, newId, null, generateUid()));
+		const nextMeta = await this.mutateMeta(root, current => addNoteToMeta(current, newId, null, generateUid()));
+		void this.pushNoteQuietly(newId, text, nextMeta);
 		if (root === this.folder) {
 			this.send({ type: 'reveal', id: newId, focus: false });
 			await this.openNote(vscode.Uri.file(targetPath));
 		}
+	}
+
+	private async handleSavedDocument(document: vscode.TextDocument): Promise<void> {
+		const root = this.folder;
+		const id = this.idForUri(document.uri);
+		if (!root || !id) {
+			return;
+		}
+		const key = document.uri.fsPath.toLowerCase();
+		if (this.pullingPaths.has(key)) {
+			return;
+		}
+		const text = document.getText();
+		this.knownSavedRev.set(id, normalizedContentRevisionHash(text));
+		this.ignoredReloadRev.delete(id);
+		const renamed = await this.syncFilenameFromHeading(document.uri, text);
+		if (!renamed) {
+			await this.pushNoteQuietly(id, text, this.meta);
+		}
+		if (this.folder === root && this.sort.by === 'modified') {
+			this.refresh();
+		}
+	}
+
+	private warnSyncFailure(error: unknown): void {
+		const now = Date.now();
+		if (now - this.lastSyncWarningAt < 10_000) {
+			return;
+		}
+		this.lastSyncWarningAt = now;
+		void vscode.window.showWarningMessage(vscode.l10n.t("VSMM server sync failed: {0}", errorText(error)));
+	}
+
+	private async pushNoteQuietly(id: string, content: string, meta?: NotesMeta): Promise<void> {
+		this.ignoredReloadRev.delete(id);
+		if (!this.htoolsSync.isEnabled()) {
+			return;
+		}
+		const task = (async () => {
+			try {
+				await this.htoolsSync.pushNote(id, content, meta);
+			} catch (error) {
+				this.warnSyncFailure(error);
+			}
+		})();
+		this.pendingPushes.set(id, task);
+		try {
+			await task;
+		} finally {
+			if (this.pendingPushes.get(id) === task) {
+				this.pendingPushes.delete(id);
+			}
+		}
+	}
+
+	private async pushMetaQuietly(meta: NotesMeta): Promise<void> {
+		if (!this.htoolsSync.isEnabled()) {
+			return;
+		}
+		try {
+			await this.htoolsSync.pushMeta(meta);
+		} catch (error) {
+			this.warnSyncFailure(error);
+		}
+	}
+
+	private async renameNoteQuietly(oldId: string, newId: string, content: string | undefined, meta: NotesMeta): Promise<void> {
+		if (!this.htoolsSync.isEnabled()) {
+			return;
+		}
+		try {
+			await this.htoolsSync.renameNote(oldId, newId, content, meta);
+		} catch (error) {
+			this.warnSyncFailure(error);
+		}
+	}
+
+	private async deleteNotesQuietly(ids: readonly string[]): Promise<void> {
+		if (!this.htoolsSync.isEnabled() || !ids.length) {
+			return;
+		}
+		try {
+			await this.htoolsSync.deleteNotes(ids);
+		} catch (error) {
+			this.warnSyncFailure(error);
+		}
+	}
+
+	private async applyExternalContentToOpenDocument(filePath: string, nextContent: string): Promise<void> {
+		const lower = filePath.toLowerCase();
+		const openDoc = vscode.workspace.textDocuments.find(doc => doc.uri.scheme === 'file' && doc.uri.fsPath.toLowerCase() === lower);
+		if (!openDoc) {
+			return;
+		}
+		if (openDoc.getText() !== nextContent) {
+			const before = openDoc.getText();
+			const change = textChange(before, nextContent);
+			const edit = new vscode.WorkspaceEdit();
+			edit.replace(openDoc.uri, new vscode.Range(openDoc.positionAt(change.start), openDoc.positionAt(change.end)), change.text);
+			if (await vscode.workspace.applyEdit(edit)) {
+				await openDoc.save();
+			}
+		}
+		this.reloadEditorHandler?.(openDoc.uri);
+	}
+
+	/**
+	 * Reloads a single note from the Htools server (when sync is enabled) or from disk,
+	 * updating the local file and any open editor view so external edits are immediately visible.
+	 */
+	async reloadNote(id: string): Promise<void> {
+		const root = this.folder;
+		if (!root || !id) {
+			return;
+		}
+		const filePath = await this.checkedNote(id);
+		const lower = filePath.toLowerCase();
+		const openDoc = vscode.workspace.textDocuments.find(doc => doc.uri.scheme === 'file' && doc.uri.fsPath.toLowerCase() === lower);
+		if (openDoc?.isDirty) {
+			const overwriteLabel = vscode.l10n.t("Overwrite and Reload");
+			const answer = await vscode.window.showWarningMessage(
+				vscode.l10n.t("“{0}” has unsaved changes. Overwrite with the latest version?", displayName(id)),
+				{ modal: true },
+				overwriteLabel
+			);
+			if (answer !== overwriteLabel) {
+				return;
+			}
+		}
+
+		this.pullingPaths.add(lower);
+		this.syncingPaths.add(lower);
+		try {
+			if (this.htoolsSync.isEnabled()) {
+				const remote = await this.htoolsSync.pullNote(id);
+				await writeFile(filePath, remote.content, 'utf8');
+				await this.applyExternalContentToOpenDocument(filePath, remote.content);
+				this.knownSavedRev.set(id, normalizedContentRevisionHash(remote.content));
+				this.ignoredReloadRev.delete(id);
+				this.refresh();
+				void vscode.window.showInformationMessage(vscode.l10n.t("Reloaded “{0}” from Htools server.", displayName(id)));
+				return;
+			}
+
+			const diskContent = await readFile(filePath, 'utf8');
+			await this.applyExternalContentToOpenDocument(filePath, diskContent);
+			this.knownSavedRev.set(id, normalizedContentRevisionHash(diskContent));
+			this.ignoredReloadRev.delete(id);
+			this.refresh();
+			void vscode.window.showInformationMessage(vscode.l10n.t("Reloaded “{0}”.", displayName(id)));
+		} finally {
+			this.pullingPaths.delete(lower);
+			this.syncingPaths.delete(lower);
+		}
+	}
+
+	async checkExternalChangeForUri(uri: vscode.Uri): Promise<void> {
+		const id = this.idForUri(uri);
+		if (id) {
+			await this.checkExternalChangeAndPrompt(id);
+		}
+	}
+
+	private async checkActiveNoteOnFocus(): Promise<void> {
+		const tab = vscode.window.tabGroups.activeTabGroup.activeTab?.input;
+		const uri = tab instanceof vscode.TabInputCustom
+			? tab.uri
+			: tab instanceof vscode.TabInputText
+				? tab.uri
+				: vscode.window.activeTextEditor?.document.uri;
+		if (!uri) {
+			return;
+		}
+		await this.checkExternalChangeForUri(uri);
+	}
+
+	/**
+	 * When focus returns to a VSMM note after focus-out, compares the currently loaded document
+	 * against the latest saved data (Htools server when enabled, otherwise local disk) and asks
+	 * the user whether to reload only when saved data actually changed externally.
+	 */
+	async checkExternalChangeAndPrompt(id: string): Promise<void> {
+		const root = this.folder;
+		if (!root || !id || this.promptingIds.has(id)) {
+			return;
+		}
+
+		const pendingSave = this.pendingSaves.get(id);
+		if (pendingSave) {
+			await pendingSave.catch(() => undefined);
+		}
+		const pendingPush = this.pendingPushes.get(id);
+		if (pendingPush) {
+			await pendingPush.catch(() => undefined);
+		}
+		if (root !== this.folder) {
+			return;
+		}
+
+		let filePath: string;
+		try {
+			filePath = await this.checkedNote(id);
+		} catch {
+			return;
+		}
+		const lower = filePath.toLowerCase();
+		if (this.syncingPaths.has(lower) || this.pullingPaths.has(lower)) {
+			return;
+		}
+
+		const openDoc = vscode.workspace.textDocuments.find(doc => doc.uri.scheme === 'file' && doc.uri.fsPath.toLowerCase() === lower);
+		if (!openDoc) {
+			return;
+		}
+
+		let latestContent: string;
+		try {
+			if (this.htoolsSync.isEnabled()) {
+				const remote = await this.htoolsSync.pullNote(id);
+				latestContent = remote.content;
+			} else {
+				latestContent = await readFile(filePath, 'utf8');
+			}
+		} catch {
+			// Do not spam error popups on passive focus-in checks when offline or unreachable.
+			return;
+		}
+
+		const currentContent = openDoc.getText();
+		const baselineRev = this.knownSavedRev.get(id);
+		// Record initial baseline on first observation of a clean document to avoid false positives.
+		if (!baselineRev && !openDoc.isDirty) {
+			this.knownSavedRev.set(id, normalizedContentRevisionHash(currentContent));
+		}
+		const { changed, latestRev } = shouldPromptExternalReload(currentContent, latestContent, {
+			baselineRev: this.knownSavedRev.get(id),
+			ignoredRev: this.ignoredReloadRev.get(id)
+		});
+		if (!changed) {
+			return;
+		}
+
+		this.promptingIds.add(id);
+		try {
+			const reloadLabel = vscode.l10n.t("Reload Note");
+			const keepLabel = vscode.l10n.t("Keep Current Content");
+			const answer = await vscode.window.showWarningMessage(
+				vscode.l10n.t("Saved data for “{0}” differs from the current note. Reload the latest saved version?", displayName(id)),
+				{ modal: true },
+				reloadLabel,
+				keepLabel
+			);
+			if (answer === reloadLabel && root === this.folder) {
+				this.pullingPaths.add(lower);
+				this.syncingPaths.add(lower);
+				try {
+					await writeFile(filePath, latestContent, 'utf8');
+					await this.applyExternalContentToOpenDocument(filePath, latestContent);
+					this.knownSavedRev.set(id, latestRev);
+					this.ignoredReloadRev.delete(id);
+					this.refresh();
+					void vscode.window.showInformationMessage(
+						this.htoolsSync.isEnabled()
+							? vscode.l10n.t("Reloaded “{0}” from Htools server.", displayName(id))
+							: vscode.l10n.t("Reloaded “{0}”.", displayName(id))
+					);
+				} finally {
+					this.pullingPaths.delete(lower);
+					this.syncingPaths.delete(lower);
+				}
+			} else {
+				this.ignoredReloadRev.set(id, latestRev);
+			}
+		} finally {
+			this.promptingIds.delete(id);
+		}
+	}
+
+	/**
+	 * Pulls updated and newly created notes plus hierarchy metadata from the Htools server into
+	 * the local VSMM folder, or refreshes from disk when server sync is disabled.
+	 */
+	async reloadAllFromServer(): Promise<void> {
+		const root = this.folder;
+		if (!root) {
+			return;
+		}
+		if (!this.htoolsSync.isEnabled()) {
+			this.refresh();
+			void vscode.window.showInformationMessage(vscode.l10n.t("Notes reloaded from disk."));
+			return;
+		}
+
+		const manifest = await this.htoolsSync.pullManifest();
+		let updatedCount = 0;
+		for (const file of manifest.files) {
+			if (!file.id || isAbsolute(file.id) || file.id.split('/').some(seg => !seg || seg === '.' || seg === '..' || /[\\:]/.test(seg)) || !noteSuffix(file.id)) {
+				continue;
+			}
+			const targetPath = join(root, file.id);
+			const lower = targetPath.toLowerCase();
+			let localRev: string | undefined;
+			try {
+				const existing = await readFile(targetPath, 'utf8');
+				localRev = contentRevisionHash(existing);
+			} catch {
+				localRev = undefined;
+			}
+			if (localRev === file.rev) {
+				continue;
+			}
+			const openDoc = vscode.workspace.textDocuments.find(doc => doc.uri.scheme === 'file' && doc.uri.fsPath.toLowerCase() === lower);
+			if (openDoc?.isDirty) {
+				continue;
+			}
+			this.pullingPaths.add(lower);
+			this.syncingPaths.add(lower);
+			try {
+				const remote = await this.htoolsSync.pullNote(file.id);
+				await mkdir(dirname(targetPath), { recursive: true });
+				await writeFile(targetPath, remote.content, 'utf8');
+				await this.applyExternalContentToOpenDocument(targetPath, remote.content);
+				updatedCount++;
+			} finally {
+				this.pullingPaths.delete(lower);
+				this.syncingPaths.delete(lower);
+			}
+		}
+
+		await this.queueMeta(async () => {
+			const discovered = await this.scanNotes(root);
+			const parsed = parseMeta(JSON.stringify(manifest.meta));
+			const { meta } = reconcileMeta(parsed, discovered, generateUid);
+			if (root === this.folder) {
+				this.meta = meta;
+			}
+			await this.writeMetaFile(root, meta);
+		});
+		this.refresh();
+		void vscode.window.showInformationMessage(vscode.l10n.t("Reloaded from Htools server ({0} updated).", updatedCount));
 	}
 
 	async saveWithoutHeadingSync(document: vscode.TextDocument): Promise<void> {
@@ -1084,32 +1507,32 @@ export class Notes implements vscode.WebviewViewProvider, vscode.Disposable {
 		}
 	}
 
-	/** Renames a saved VSMM note file when its leading H1 heading changed. */
-	async syncFilenameFromHeading(uri: vscode.Uri, text: string): Promise<void> {
+	/** Renames a saved VSMM note file when its leading H1 heading changed. Returns true when renamed. */
+	async syncFilenameFromHeading(uri: vscode.Uri, text: string): Promise<boolean> {
 		const root = this.folder;
 		const id = this.idForUri(uri);
 		if (!root || !id) {
-			return;
+			return false;
 		}
 		const lowerPath = uri.path.toLowerCase();
 		const isLegacy = lowerPath.endsWith(legacyPageExtension);
 		if (!isLegacy && !lowerPath.endsWith(pageExtension)) {
-			return;
+			return false;
 		}
 		const oldKey = uri.fsPath.toLowerCase();
 		if (this.syncingPaths.has(oldKey)) {
-			return;
+			return false;
 		}
 		const heading = extractHeadingTitle(text, isLegacy);
 		const targetName = heading ? sanitizeHeadingFileName(heading) : undefined;
 		const currentName = noteName(basename(uri.fsPath));
 		if (!targetName || targetName === currentName) {
-			return;
+			return false;
 		}
 		const meta = await this.syncMeta(root);
 		const parentId = meta.notes[id]?.parent ?? null;
 		if (hasSiblingWithName(meta, parentId, targetName, 'markdown', id)) {
-			return;
+			return false;
 		}
 		const suffix = noteSuffix(uri.fsPath);
 		const targetPath = await this.resolveUniqueTargetPath(dirname(uri.fsPath), uri.fsPath, targetName, suffix);
@@ -1119,7 +1542,7 @@ export class Notes implements vscode.WebviewViewProvider, vscode.Disposable {
 		try {
 			const newId = relative(root, targetPath).split(sep).join('/');
 			let applied = false;
-			await this.renameAndUpdateMeta(root, id, newId, async () => {
+			const updatedMeta = await this.renameAndUpdateMeta(root, id, newId, async () => {
 				const edit = new vscode.WorkspaceEdit();
 				edit.renameFile(uri, vscode.Uri.file(targetPath), { overwrite: false });
 				if (!await vscode.workspace.applyEdit(edit)) {
@@ -1127,12 +1550,17 @@ export class Notes implements vscode.WebviewViewProvider, vscode.Disposable {
 				}
 				applied = true;
 			});
+			if (applied) {
+				void this.renameNoteQuietly(id, newId, text, updatedMeta);
+			}
 			if (applied && root === this.folder) {
 				this.selectedIds = this.selectedIds.map(item => item === id ? newId : item);
 				this.send({ type: 'reveal', id: newId, previous: id, focus: false });
 			}
+			return applied;
 		} catch {
 			// Keep the saved document intact if the rename cannot be completed cleanly.
+			return false;
 		} finally {
 			this.syncingPaths.delete(oldKey);
 			this.syncingPaths.delete(newKey);

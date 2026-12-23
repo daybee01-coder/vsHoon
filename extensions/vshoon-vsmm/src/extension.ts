@@ -11,7 +11,7 @@ import { noteSuffix } from './page';
 
 export function activate(context: vscode.ExtensionContext): void {
 	let editor!: PageEditor;
-	const notes = new Notes(context, openNote, () => converter.open(), uri => editor.copy(uri, 'markdown'));
+	const notes = new Notes(context, openNote, () => converter.open(), uri => editor.copy(uri, 'markdown'), uri => editor.reload(uri));
 	const converter = new ConverterView(context.extensionUri, {
 		hasFolder: () => notes.hasFolder(),
 		saveMarkdownNote: markdown => notes.createNoteFromMarkdown(markdown),
@@ -21,8 +21,11 @@ export function activate(context: vscode.ExtensionContext): void {
 		pickNoteLink: excludeUri => notes.pickNoteForLink(excludeUri),
 		openNoteLink: uid => notes.openByUid(uid),
 		renameNote: uri => notes.inline('rename', notes.idForUri(uri)),
-		syncHeading: (uri, text) => notes.syncFilenameFromHeading(uri, text),
-		saveWithoutHeadingSync: document => notes.saveWithoutHeadingSync(document)
+		syncHeading: async (uri, text) => {
+			await notes.syncFilenameFromHeading(uri, text);
+		},
+		saveWithoutHeadingSync: document => notes.saveWithoutHeadingSync(document),
+		checkExternalChange: uri => notes.checkExternalChangeForUri(uri)
 	});
 	context.subscriptions.push(
 		notes,
@@ -89,6 +92,14 @@ export function activate(context: vscode.ExtensionContext): void {
 		await notes.convertFormat(targetId, 'markdown');
 	});
 	register('refresh', () => notes.refresh());
+	register('reloadNote', async (id, uri) => {
+		const targetId = id ?? notes.idForUri(uri ?? activeNoteUri());
+		if (!targetId) {
+			throw new Error(vscode.l10n.t("Open or select a VSMM note."));
+		}
+		await notes.reloadNote(targetId);
+	});
+	register('reloadAll', () => notes.reloadAllFromServer());
 	register('search', () => notes.search());
 	register('trash', async (id, uri) => {
 		const targetIds = notes.resolveTargetIds(id ?? notes.idForUri(uri ?? activeNoteUri()));

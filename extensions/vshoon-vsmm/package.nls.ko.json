@@ -10,6 +10,8 @@
 	"command.openConverter": "템플릿 변환",
 	"command.search": "이름으로 메모 찾기",
 	"command.refresh": "메모 새로 고침",
+	"command.reloadNote": "새로 읽어오기",
+	"command.reloadAll": "서버에서 전체 새로 읽어오기",
 	"command.pinFavorite": "즐겨찾기에 고정",
 	"command.unpinFavorite": "즐겨찾기 해제",
 	"command.copyNoteLink": "노트 링크 복사",
@@ -19,5 +21,8 @@
 	"command.convertToMarkdown": "Markdown 노트(.md)로 변환",
 	"command.duplicate": "복제",
 	"command.trash": "메모 삭제 (휴지통으로 이동)",
-	"command.copyMarkdown": "Markdown으로 복사"
+	"command.copyMarkdown": "Markdown으로 복사",
+	"config.htools.enabled": "VSMM 메모 저장 및 새로 읽어오기 시 Htools 서버의 Blob 저장소와 연동합니다.",
+	"config.htools.serverUrl": "VSMM 메모 연동에 사용할 Htools 서버 주소입니다(기본값: http://127.0.0.1:3080).",
+	"config.htools.apiToken": "원격 Htools 서버 연동 시 사용하는 선택적 API 토큰(X-Htools-Token)입니다."
 }

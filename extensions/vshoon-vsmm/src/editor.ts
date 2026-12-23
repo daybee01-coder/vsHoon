@@ -18,6 +18,7 @@ export interface EditorLinkHost {
 	readonly renameNote: (uri: vscode.Uri) => Promise<void>;
 	readonly syncHeading: (uri: vscode.Uri, text: string) => Promise<void>;
 	readonly saveWithoutHeadingSync: (document: vscode.TextDocument) => Promise<void>;
+	readonly checkExternalChange: (uri: vscode.Uri) => Promise<void>;
 }
 
 export function isBlockNote(uri: vscode.Uri): boolean {
@@ -64,6 +65,11 @@ export class PageEditor implements vscode.CustomTextEditorProvider {
 		await session.promptAndInsertNoteLink();
 	}
 
+	reload(uri: vscode.Uri): void {
+		const session = this.sessions.get(uri.toString());
+		session?.forceReload();
+	}
+
 	async copy(uri: vscode.Uri, format: ExportFormat): Promise<void> {
 		if (isBlockNote(uri)) {
 			await openNote(uri);
@@ -93,6 +99,7 @@ class EditorSession implements vscode.Disposable {
 	private requests = 0;
 	private ready = false;
 	private disposed = false;
+	private wasInactive = false;
 	private queue = Promise.resolve();
 
 	constructor(
@@ -114,7 +121,11 @@ class EditorSession implements vscode.Disposable {
 		});
 		const viewState = panel.onDidChangeViewState(event => {
 			if (!event.webviewPanel.active) {
+				this.wasInactive = true;
 				this.queue = this.queue.then(() => this.flushOnLeave()).catch(() => undefined);
+			} else if (this.wasInactive) {
+				this.wasInactive = false;
+				this.queue = this.queue.then(() => this.linkHost.checkExternalChange(this.document.uri)).catch(() => undefined);
 			}
 		});
 		this.listeners = vscode.Disposable.from(messages, updates, viewState);
@@ -195,6 +206,14 @@ class EditorSession implements vscode.Disposable {
 		const target = await this.linkHost.pickNoteLink(this.document.uri);
 		if (target) {
 			this.send({ type: 'insertLink', href: target.href, text: target.name });
+		}
+	}
+
+	forceReload(): void {
+		clearTimeout(this.autoSaveTimer);
+		this.autoSaveTimer = undefined;
+		if (this.ready) {
+			this.send({ type: 'forceReload', document: this.snapshot() });
 		}
 	}
 

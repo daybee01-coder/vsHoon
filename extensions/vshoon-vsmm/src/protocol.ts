@@ -51,6 +51,8 @@ export type TreeRequest =
 	| { type: 'copyLink'; root: string; id: string }
 	| { type: 'copyMarkdown'; root: string; id: string }
 	| { type: 'convertFormat'; root: string; id: string; format: NoteFormat }
+	| { type: 'reloadNote'; root: string; id: string }
+	| { type: 'reloadAll'; root: string }
 	| { type: 'setSort'; sort: NoteSortOption }
 	| { type: 'selection'; root: string; ids: readonly string[] }
 	| { type: 'openConverter' }
@@ -86,6 +88,7 @@ export type EditorRequest =
 
 export type EditorResponse =
 	| Snapshot
+	| { type: 'forceReload'; document: Snapshot }
 	| { type: 'rejected'; document: Snapshot; message: string }
 	| { type: 'export'; request: number; format: ExportFormat }
 	| { type: 'insertLink'; href: string; text: string };

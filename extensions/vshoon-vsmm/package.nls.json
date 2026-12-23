@@ -10,6 +10,8 @@
 	"command.openConverter": "Template Converter",
 	"command.search": "Find Note by Name",
 	"command.refresh": "Refresh Notes",
+	"command.reloadNote": "Reload Note",
+	"command.reloadAll": "Reload All from Server",
 	"command.pinFavorite": "Pin to Favorites",
 	"command.unpinFavorite": "Unpin from Favorites",
 	"command.copyNoteLink": "Copy Note Link",
@@ -19,5 +21,8 @@
 	"command.convertToMarkdown": "Convert to Markdown Note (.md)",
 	"command.duplicate": "Duplicate",
 	"command.trash": "Move Note to Trash",
-	"command.copyMarkdown": "Copy as Markdown"
+	"command.copyMarkdown": "Copy as Markdown",
+	"config.htools.enabled": "Synchronize VSMM notes with the Htools server blob storage when saving and reloading.",
+	"config.htools.serverUrl": "Base URL of the Htools server for VSMM note synchronization (default: http://127.0.0.1:3080).",
+	"config.htools.apiToken": "Optional Htools sync API token (X-Htools-Token) for remote VSMM synchronization."
 }

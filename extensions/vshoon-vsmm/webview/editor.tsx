@@ -327,6 +327,9 @@ function Editor() {
 				case 'document':
 					receive(message);
 					break;
+				case 'forceReload':
+					load(message.document);
+					break;
 				case 'rejected':
 					conflict(message.document, message.message);
 					break;
