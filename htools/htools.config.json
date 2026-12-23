@@ -1,0 +1,10 @@
+{
+	"port": 3080,
+	"host": "0.0.0.0",
+	"blobDir": "./blob",
+	"vsmmDir": "",
+	"vaultDir": "",
+	"sessionTtlHours": 72,
+	"allowFrameAncestors": "*",
+	"dbDefaultMaxRows": 1000
+}

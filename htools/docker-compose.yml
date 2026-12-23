@@ -1,0 +1,32 @@
+services:
+  htools:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: ghcr.io/daybee01-coder/htools:latest
+    container_name: htools
+    ports:
+      - "3030:3030"
+    environment:
+      - TZ=Asia/Seoul
+      - NODE_ENV=production
+      - HTOOLS_HOST=0.0.0.0
+      - HTOOLS_PORT=3030
+      - HTOOLS_BLOB_DIR=/data/htools
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - /data/htools:/data/htools
+    restart: unless-stopped
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3030/api/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s

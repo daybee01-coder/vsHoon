@@ -1,0 +1,28 @@
+{
+	"name": "htools",
+	"version": "1.0.0",
+	"private": true,
+	"type": "module",
+	"description": "Htools — Cross-platform PWA workspace unifying VSMM, VSsh, and DBConn (Node.js, file & blob based, port 3080).",
+	"scripts": {
+		"start": "node server/index.mjs",
+		"dev": "node --watch server/index.mjs",
+		"agent": "node agent/wsl-bridge.mjs",
+		"build:agent": "node scripts/build-agent.mjs",
+		"build:blocknote": "node scripts/build-blocknote.mjs",
+		"test": "node --test tests/*.test.mjs"
+	},
+	"engines": {
+		"node": ">=20"
+	},
+	"dependencies": {
+		"@xterm/addon-fit": "^0.10.0",
+		"@xterm/xterm": "^5.5.0",
+		"markdown-it": "^14.2.0",
+		"mysql2": "^3.11.5",
+		"oracledb": "^6.7.1",
+		"pg": "^8.13.1",
+		"ssh2": "^1.17.0",
+		"ws": "^8.18.0"
+	}
+}

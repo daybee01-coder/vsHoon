@@ -1,0 +1,11 @@
+{
+	"$comment": "Htools 서버 설정 예시. blobDir에 VSMM 메모와 암호화된 접속정보 저장소(_vault)가 위치합니다. vsmmDir을 지정하면 기존 vs Hoon VSMM 메모 폴더를 직접 가리킬 수도 있습니다.",
+	"port": 3080,
+	"host": "0.0.0.0",
+	"blobDir": "./blob",
+	"vsmmDir": "",
+	"vaultDir": "",
+	"sessionTtlHours": 72,
+	"allowFrameAncestors": "*",
+	"dbDefaultMaxRows": 1000
+}

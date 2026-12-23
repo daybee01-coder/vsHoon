@@ -1,0 +1,676 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+	<meta charset="UTF-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+	<meta name="theme-color" content="#f8f8f8">
+	<meta name="apple-mobile-web-app-capable" content="yes">
+	<meta name="apple-mobile-web-app-status-bar-style" content="default">
+	<meta name="apple-mobile-web-app-title" content="vs Hoon Htools">
+	<title>vs Hoon — Htools</title>
+	<link rel="manifest" href="/manifest.webmanifest">
+	<link rel="icon" href="/favicon.ico" sizes="any">
+	<link rel="icon" href="/icons/icon-32.png" type="image/png" sizes="32x32">
+	<link rel="icon" href="/icons/icon-192.png" type="image/png" sizes="192x192">
+	<link rel="icon" href="/icons/vshoon-logo.svg" type="image/svg+xml">
+	<link rel="apple-touch-icon" href="/icons/icon-180.png">
+	<link rel="stylesheet" href="/vendor/xterm/xterm.css">
+	<link rel="stylesheet" href="/vendor/blocknote/vsmm-blocknote.css">
+	<link rel="stylesheet" href="/styles.css?v=28">
+</head>
+<body>
+	<!-- Auth / Vault Unlock Screen -->
+	<div id="auth-screen" class="auth-screen" hidden>
+		<div class="auth-card">
+			<div class="auth-logo">
+				<img src="/icons/vshoon-logo.png" alt="vs Hoon" width="40" height="40">
+				<div>
+					<h1>vs Hoon · Htools</h1>
+					<p class="muted">VSMM · VSsh · DBConn</p>
+				</div>
+			</div>
+			<p id="auth-desc" class="auth-desc"></p>
+			<form id="auth-form" class="stack-gap">
+				<label class="field">
+					<span>마스터 암호</span>
+					<input id="auth-password" type="password" autocomplete="current-password" required minlength="4" placeholder="마스터 암호 입력 (최소 4자)">
+				</label>
+				<label id="auth-confirm-wrap" class="field" hidden>
+					<span>마스터 암호 확인</span>
+					<input id="auth-confirm" type="password" autocomplete="new-password" minlength="4" placeholder="마스터 암호 다시 입력">
+				</label>
+				<p id="auth-error" class="form-error" role="alert" hidden></p>
+				<button id="auth-submit" type="submit" class="btn primary full">접속 및 복호화</button>
+			</form>
+			<div class="auth-meta">
+				<span id="auth-blob-info" class="muted"></span>
+			</div>
+		</div>
+	</div>
+
+	<!-- vs Hoon Workbench Shell -->
+	<div id="app-shell" class="workbench-shell" hidden>
+		<!-- Window Controls Overlay title strip (visible ONLY when PWA WCO is active) -->
+		<div class="wco-titlebar">
+			<div class="wco-titlebar-inner">
+				<div class="wco-brand">
+					<img src="/icons/icon-32.png" alt="" width="16" height="16">
+					<span>vs Hoon — Htools</span>
+				</div>
+				<div class="layout-controls wco-layout-controls" aria-label="레이아웃 전환">
+					<button type="button" class="icon-btn layout-toggle-btn" data-layout-toggle="sidebar" title="기본 사이드바 전환 (Ctrl+B)" aria-label="기본 사이드바 전환"></button>
+					<button type="button" class="icon-btn layout-toggle-btn" data-layout-toggle="panel" title="하단 패널 전환 (Ctrl+J)" aria-label="하단 패널 전환"></button>
+				</div>
+			</div>
+		</div>
+
+		<!-- Mobile Compact Header -->
+		<header class="mobile-header">
+			<button type="button" id="btn-drawer-toggle" class="icon-btn" aria-label="사이드바 열기">
+				<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M2.5 4.25h11M2.5 8h11M2.5 11.75h11"/></svg>
+			</button>
+			<div class="mobile-brand">
+				<img src="/icons/vshoon-logo.svg" alt="vs Hoon" width="16" height="16">
+				<strong id="mobile-title">VSMM</strong>
+			</div>
+			<div class="mobile-header-actions">
+				<button type="button" id="btn-pwa-install-top" class="btn small primary" hidden>앱 설치</button>
+				<button type="button" id="btn-theme-mobile" class="icon-btn" title="테마 전환">
+					<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="5.5"/><path d="M8 2.5v11a5.5 5.5 0 0 0 0-11Z" fill="currentColor"/></svg>
+				</button>
+				<button type="button" id="btn-lock-mobile" class="icon-btn" title="잠금">
+					<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="7" width="9" height="6.5" rx="1.2"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg>
+				</button>
+			</div>
+		</header>
+
+		<div class="workbench-body">
+			<!-- Activity Bar (48px, official vs Hoon plugin SVGs) -->
+			<aside class="activitybar" aria-label="활동 표시줄">
+				<div class="activity-top">
+					<div class="activity-brand" title="vs Hoon — Htools">
+						<img src="/icons/vshoon-logo.svg" alt="vs Hoon" width="22" height="22">
+					</div>
+					<nav class="activity-items">
+					<button type="button" class="activity-btn active" data-tab="vsmm" title="VSMM">
+						<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="1.5 1.5 21 21" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+							<path d="M17.5 7.4V4.6a2 2 0 0 0-2-2H6.5a2 2 0 0 0-2 2v14.8a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2"/>
+							<path d="M2.7 7.6h3.6M2.7 12h3.6M2.7 16.4h3.6"/>
+							<path d="M9.2 7.8h4.6M9.2 11.6h3"/>
+							<path d="M19 8.6a1.55 1.55 0 0 1 2.2 2.2l-6.6 6.6-3 .75.75-3L19 8.6Z"/>
+						</svg>
+					</button>
+					<button type="button" class="activity-btn" data-tab="vssh" title="VSsh">
+						<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none">
+							<rect x="2" y="3" width="20" height="18" rx="2" stroke="currentColor" stroke-width="1.5"/>
+							<path d="M6 9L10 12L6 15" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+							<path d="M12 15H18" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+						</svg>
+					</button>
+					<button type="button" class="activity-btn" data-tab="dbconn" title="데이터베이스">
+						<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+							<ellipse cx="12" cy="5.5" rx="7.5" ry="3"/>
+							<path d="M4.5 5.5v6c0 1.657 3.358 3 7.5 3s7.5-1.343 7.5-3v-6"/>
+							<path d="M4.5 11.5v6c0 1.657 3.358 3 7.5 3s7.5-1.343 7.5-3v-6"/>
+						</svg>
+					</button>
+					</nav>
+				</div>
+				<div class="activity-footer">
+					<button type="button" id="btn-theme" class="activity-btn" title="다크/라이트 테마 전환">
+						<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="8"/><path d="M12 4v16a8 8 0 0 0 0-16Z" fill="currentColor"/></svg>
+					</button>
+					<button type="button" class="activity-btn" data-tab="settings" title="관리 / 설정">
+						<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+							<circle cx="12" cy="12" r="3"/>
+							<path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/>
+						</svg>
+					</button>
+					<button type="button" id="btn-lock" class="activity-btn" title="잠금 (복호화 키 해제)">
+						<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="10.5" width="14" height="9.5" rx="2"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></svg>
+					</button>
+				</div>
+			</aside>
+
+			<!-- Drawer Backdrop (mobile) -->
+			<div id="drawer-backdrop" class="drawer-backdrop" hidden></div>
+
+			<!-- ═══ TAB 1: VSMM (BlockNote WYSIWYG + Full Template Converter Page) ═══ -->
+			<section id="view-vsmm" class="module-view active">
+				<aside class="sidebar" data-drawer="vsmm">
+					<div class="sidebar-title-bar">
+						<span class="sidebar-title">VSMM</span>
+						<div class="btn-row">
+							<button type="button" id="vsmm-reload-all" class="icon-btn" title="서버에서 전체 새로 읽어오기">
+								<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M13 8a5 5 0 1 1-1.35-3.42"/><path d="M13 3.25v2.75h-2.75"/></svg>
+							</button>
+						</div>
+					</div>
+					<div class="vsmm-sidebar-top">
+						<div class="sidebar-search-box">
+							<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M7.25 11.75a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9ZM13.5 13.5l-2.9-2.9"/></svg>
+							<input id="vsmm-search" type="search" class="sidebar-search-input" placeholder="메모 검색…">
+						</div>
+						<div class="vsmm-quick-actions">
+							<div class="vsmm-quick-group">
+								<button type="button" id="vsmm-new-md" class="vsmm-quick-btn">
+									<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M12.75 8.5v4a1.25 1.25 0 0 1-1.25 1.25h-8A1.25 1.25 0 0 1 2.25 12.5v-8A1.25 1.25 0 0 1 3.5 3.25h4"/><path d="M11.65 2.4a1.25 1.25 0 0 1 1.77 1.77L7.7 9.9 5.3 10.5l.6-2.4 5.75-5.7Z"/></svg>
+									<span>새 노트</span>
+								</button>
+								<button type="button" id="vsmm-new-txt" class="vsmm-quick-format-btn" title="새 텍스트 노트 (.txt)">TXT</button>
+							</div>
+							<button type="button" id="vsmm-open-converter" class="vsmm-quick-btn">
+								<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M3.25 5.25h9.25m0 0L9.9 2.75M12.5 5.25 9.9 7.75"/><path d="M12.75 10.75H3.5m0 0 2.6-2.5M3.5 10.75l2.6 2.5"/></svg>
+								<span>템플릿 변환</span>
+							</button>
+						</div>
+					</div>
+					<div class="vsmm-sections" id="vsmm-sections">
+						<div class="vsmm-section vsmm-fav-section" id="vsmm-fav-section">
+							<div class="section-header-row">
+								<span class="tree-section-label">즐겨찾기</span>
+							</div>
+							<div id="vsmm-favorites" class="tree-list section-scroll"></div>
+						</div>
+						<div class="h-splitter" id="vsmm-fav-splitter" role="separator" aria-orientation="horizontal" title="즐겨찾기 영역 크기 조절 (더블클릭 초기화)"></div>
+						<div class="vsmm-section vsmm-notes-section">
+							<div class="section-header-row drop-root-zone" id="vsmm-notes-header">
+								<span class="tree-section-label">기본 메모</span>
+								<select id="vsmm-sort" class="select-subtle" aria-label="정렬">
+									<option value="name:asc">이름순 ↑</option>
+									<option value="name:desc">이름순 ↓</option>
+									<option value="modified:desc">수정일자 ↓</option>
+									<option value="created:desc">생성일자 ↓</option>
+								</select>
+							</div>
+							<div id="vsmm-tree" class="tree-list section-scroll drop-root-zone"></div>
+						</div>
+					</div>
+				</aside>
+				<div class="v-splitter" data-sidebar-splitter role="separator" aria-orientation="vertical" title="드래그해 사이드 패널 너비 조절 (더블클릭 초기화)"></div>
+				<main class="editor-area">
+					<!-- Note Editor Stage (Multi-Tab & Split-Pane Workbench like VSsh) -->
+					<div id="vsmm-note-stage" class="stage-col">
+						<div id="vsmm-empty-tabs-bar" class="editor-tabs-bar">
+							<div class="tab-strip"></div>
+							<div class="editor-tab-actions">
+								<div id="vsmm-layout-controls" class="layout-controls embed-only-controls">
+									<button type="button" class="icon-btn layout-toggle-btn" data-layout-toggle="sidebar" title="기본 사이드바 전환 (Ctrl+B)"></button>
+									<button type="button" class="icon-btn layout-toggle-btn" data-layout-toggle="panel" title="하단 패널 전환 (Ctrl+J)"></button>
+								</div>
+							</div>
+						</div>
+						<div id="vsmm-empty" class="empty-state">
+							<img src="/icons/vshoon-logo.svg" alt="vs Hoon" width="44" height="44" class="empty-mark">
+							<p>좌측 목록에서 메모를 선택하거나 새 노트를 작성하세요.</p>
+							<p class="muted">탭을 드래그해 좌·우·상·하로 화면을 분할하거나, 탭·목록을 더블클릭해 창모드로 분리할 수 있습니다.</p>
+							<button type="button" id="vsmm-empty-new" class="btn primary">새 노트 만들기</button>
+						</div>
+						<div id="vsmm-panes-root" class="vssh-panes-root vsmm-panes-root" hidden></div>
+					</div>
+
+					<!-- Dedicated Template Converter Page (100% identical to vs Hoon VSMM Converter) -->
+					<div id="vsmm-converter-stage" class="stage-col" hidden>
+						<div class="converter-toolbar">
+							<div class="converter-picker">
+								<select id="conv-source" class="select-dropdown" aria-label="원본 템플릿">
+									<option value="md" selected>Markdown</option>
+									<option value="html">HTML</option>
+									<option value="text">텍스트</option>
+									<option value="unicode">유니코드</option>
+									<option value="json">JSON 객체</option>
+								</select>
+								<button type="button" id="conv-swap" class="icon-btn swap-icon-btn" title="방향 전환">
+									<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5.5h9.5m0 0L9.75 2.75M12.5 5.5 9.75 8.25"/><path d="M13 10.5H3.5m0 0 2.75-2.75M3.5 10.5l2.75 2.75"/></svg>
+								</button>
+								<select id="conv-target" class="select-dropdown" aria-label="변환 템플릿"></select>
+							</div>
+							<label id="conv-ascii-wrap" class="option-toggle" hidden>
+								<input id="conv-preserve-ascii" type="checkbox">
+								<span>ASCII 유지</span>
+							</label>
+							<div class="toolbar-spacer"></div>
+							<div id="conv-view-seg" class="segmented">
+								<button type="button" class="seg-btn active" data-conv-view="code">코드</button>
+								<button type="button" class="seg-btn" data-conv-view="preview">미리보기</button>
+							</div>
+							<div class="btn-row">
+								<button type="button" id="conv-copy" class="btn small">결과 복사</button>
+								<button type="button" id="conv-save" class="btn small primary">새 노트로 저장</button>
+								<button type="button" id="conv-clear" class="btn small">지우기</button>
+								<button type="button" id="conv-close" class="icon-btn" title="닫기">
+									<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+								</button>
+							</div>
+						</div>
+						<div class="converter-panes">
+							<div class="converter-pane">
+								<div class="converter-pane-head">
+									<span id="conv-source-label">Markdown</span>
+									<span id="conv-source-stats" class="muted">0 줄 · 0 자</span>
+								</div>
+								<textarea id="conv-input" class="code-textarea" spellcheck="false" placeholder="여기에 Markdown 내용을 입력하세요…"></textarea>
+							</div>
+							<div class="converter-pane">
+								<div class="converter-pane-head">
+									<span id="conv-target-label">HTML</span>
+									<span id="conv-target-stats" class="muted">0 줄 · 0 자</span>
+								</div>
+								<textarea id="conv-output" class="code-textarea" readonly spellcheck="false" placeholder="변환된 결과가 여기에 표시됩니다."></textarea>
+								<article id="conv-preview" class="markdown-preview converter-preview-box" hidden></article>
+							</div>
+						</div>
+					</div>
+					<!-- Floating Memo Windows Layer & Taskbar (strictly inside VSMM main editor area) -->
+					<div id="vsmm-windows-layer" class="vsmm-windows-layer" hidden>
+						<div id="vsmm-windows-stage" class="vsmm-windows-stage"></div>
+						<div id="vsmm-window-dock" class="vsmm-window-dock" role="toolbar" aria-label="열린 메모 창"></div>
+					</div>
+				</main>
+			</section>
+
+			<!-- ═══ TAB 2: VSsh (Top Terminal & Remote File Editor Tabs + Bottom Explorer SFTP Panel) ═══ -->
+			<section id="view-vssh" class="module-view">
+				<aside class="sidebar" data-drawer="vssh">
+					<div class="sidebar-title-bar">
+						<span class="sidebar-title">VSSH: 세션</span>
+						<div class="btn-row">
+							<button type="button" id="vssh-add-session" class="icon-btn" title="새 세션 추가">
+								<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M8 3v10M3 8h10"/></svg>
+							</button>
+							<button type="button" id="vssh-add-folder" class="icon-btn" title="새 폴더">
+								<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M2 4.5A1.25 1.25 0 0 1 3.25 3.25H6.3l1.3 1.4h5.15A1.25 1.25 0 0 1 14 5.9v5.85A1.25 1.25 0 0 1 12.75 13h-9.5A1.25 1.25 0 0 1 2 11.75Z"/><path d="M8 7v3.5M6.25 8.75h3.5"/></svg>
+							</button>
+							<button type="button" id="vssh-refresh-tree" class="icon-btn" title="세션 목록 새로고침">
+								<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M13 8a5 5 0 1 1-1.35-3.42"/><path d="M13 3.25v2.75h-2.75"/></svg>
+							</button>
+						</div>
+					</div>
+					<div class="sidebar-search-wrap">
+						<div class="sidebar-search-box">
+							<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M7.25 11.75a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9ZM13.5 13.5l-2.9-2.9"/></svg>
+							<input id="vssh-search" type="search" class="sidebar-search-input" placeholder="세션 검색…">
+						</div>
+					</div>
+					<div id="vssh-tree" class="sidebar-scroll tree-list" tabindex="0"></div>
+				</aside>
+				<div class="v-splitter" data-sidebar-splitter role="separator" aria-orientation="vertical" title="드래그해 사이드 패널 너비 조절 (더블클릭 초기화)"></div>
+				<main class="editor-area">
+					<div id="vssh-empty-tabs-bar" class="editor-tabs-bar">
+						<div class="tab-strip"></div>
+						<div class="editor-tab-actions">
+							<div id="vssh-layout-controls" class="layout-controls embed-only-controls">
+								<button type="button" class="icon-btn layout-toggle-btn" data-layout-toggle="sidebar" title="기본 사이드바 전환 (Ctrl+B)"></button>
+								<button type="button" class="icon-btn layout-toggle-btn" data-layout-toggle="panel" title="하단 패널 전환 (Ctrl+J)"></button>
+							</div>
+						</div>
+					</div>
+					<div class="split-workbench" id="vssh-split">
+						<div class="split-top">
+							<div id="vssh-empty" class="empty-state">
+								<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 24 24" fill="none" class="empty-svg">
+									<rect x="2" y="3" width="20" height="18" rx="2" stroke="currentColor" stroke-width="1.3"/>
+									<path d="M6 9L10 12L6 15" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+									<path d="M12 15H18" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>
+								</svg>
+								<p>좌측 SSH 또는 로컬 WSL 세션을 더블클릭해 연결하세요.</p>
+								<p class="muted">모든 접속정보는 암호화 파일(vssh-sessions.enc)에 저장됩니다.</p>
+								<div class="btn-row">
+									<button type="button" id="vssh-empty-add" class="btn primary">새 세션 추가</button>
+								</div>
+							</div>
+							<div id="vssh-panes-root" class="vssh-panes-root" hidden></div>
+							<!-- Mobile touch-only helper key bar (hidden on desktop/web) -->
+							<div id="vssh-mobile-keys" class="mobile-keybar" aria-label="터미널 보조 키" hidden>
+								<button type="button" data-seq="\x1b">ESC</button>
+								<button type="button" data-seq="\t">TAB</button>
+								<button type="button" data-seq="\x03">Ctrl+C</button>
+								<button type="button" data-seq="\x04">Ctrl+D</button>
+								<button type="button" data-seq="\x1a">Ctrl+Z</button>
+								<button type="button" data-seq="\x1b[A">↑</button>
+								<button type="button" data-seq="\x1b[B">↓</button>
+								<button type="button" data-seq="\x1b[D">←</button>
+								<button type="button" data-seq="\x1b[C">→</button>
+								<button type="button" data-seq="|">|</button>
+								<button type="button" data-seq="/">/</button>
+								<button type="button" data-seq="~">~</button>
+								<button type="button" id="vssh-paste-btn">붙여넣기</button>
+							</div>
+						</div>
+						<div class="h-splitter" id="vssh-panel-splitter" role="separator" aria-orientation="horizontal" hidden></div>
+						<!-- Bottom SFTP Panel (Windows Explorer UX + Icon Toolbar) -->
+						<div id="vssh-sftp-panel" class="bottom-panel" hidden>
+							<div class="bottom-panel-header">
+								<div class="bottom-panel-tabs">
+									<span class="panel-tab active">SFTP</span>
+									<span id="sftp-session-label" class="muted"></span>
+								</div>
+								<div class="btn-row">
+									<button type="button" id="sftp-toggle-local" class="icon-btn" title="내 PC 로컬 탐색기 표시/숨김">
+										<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><rect x="1.75" y="2.5" width="12.5" height="11" rx="1.4"/><path d="M8 2.5v11"/></svg>
+									</button>
+									<button type="button" id="sftp-toggle-hidden" class="icon-btn" title="숨김 파일 표시/숨김">
+										<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.35"><path d="M1.75 8s2.25-4 6.25-4 6.25 4 6.25 4-2.25 4-6.25 4S1.75 8 1.75 8Z"/><circle cx="8" cy="8" r="1.75"/></svg>
+									</button>
+									<button type="button" id="sftp-refresh" class="icon-btn" title="새로고침 (F5)">
+										<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M13 8a5 5 0 1 1-1.35-3.42"/><path d="M13 3.25v2.75h-2.75"/></svg>
+									</button>
+									<button type="button" id="sftp-close-panel" class="icon-btn" title="하단 패널 닫기 (Ctrl+J)">
+										<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+									</button>
+								</div>
+							</div>
+							<div class="sftp-dual-container" id="sftp-dual-container">
+								<!-- Left: Local PC File Explorer (auto-shown when local agent is connected) -->
+								<div class="sftp-pane" id="sftp-local-pane" hidden>
+									<div class="sftp-bar">
+										<span class="sftp-pane-tag">로컬</span>
+										<button type="button" id="local-fs-up" class="icon-btn" title="상위 폴더 (Backspace)" aria-label="로컬 상위 폴더">
+											<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13V3.25"/><path d="M4 7l4-4 4 4"/></svg>
+										</button>
+										<input id="local-fs-path" type="text" class="path-input" value="D:\" spellcheck="false" autocomplete="off">
+										<button type="button" id="local-fs-mkdir" class="icon-btn" title="새 폴더" aria-label="로컬 새 폴더">
+											<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M2 4.5A1.25 1.25 0 0 1 3.25 3.25H6.3l1.3 1.4h5.15A1.25 1.25 0 0 1 14 5.9v5.85A1.25 1.25 0 0 1 12.75 13h-9.5A1.25 1.25 0 0 1 2 11.75Z"/><path d="M8 7v3.5M6.25 8.75h3.5"/></svg>
+										</button>
+										<button type="button" id="local-fs-open-explorer" class="icon-btn" title="OS 파일 탐색기에서 열기" aria-label="OS 파일 탐색기에서 열기">
+											<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 2.5h4v4"/><path d="M13.5 2.5 7.5 8.5"/><path d="M12 9.25v3A1.25 1.25 0 0 1 10.75 13.5h-7A1.25 1.25 0 0 1 2.5 12.25v-7A1.25 1.25 0 0 1 3.75 4h3"/></svg>
+										</button>
+										<button type="button" id="local-fs-refresh" class="icon-btn" title="로컬 새로고침 (F5)" aria-label="로컬 새로고침">
+											<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M13 8a5 5 0 1 1-1.35-3.42"/><path d="M13 3.25v2.75h-2.75"/></svg>
+										</button>
+									</div>
+									<div id="local-fs-table-wrap" class="sftp-table-wrap local-fs-wrap">
+										<div class="sftp-cols" id="local-fs-cols">
+											<div class="sftp-col-head" data-local-sort="name" title="이름"><span class="sftp-col-label">이름</span><span class="sftp-col-resizer" data-local-resize="name" title="드래그하여 컬럼 너비 조절 (더블클릭 초기화)"></span></div>
+											<div class="sftp-col-head" data-local-sort="size" title="크기"><span class="sftp-col-label">크기</span><span class="sftp-col-resizer" data-local-resize="size" title="드래그하여 컬럼 너비 조절 (더블클릭 초기화)"></span></div>
+											<div class="sftp-col-head" data-local-sort="mtime" title="수정 시각"><span class="sftp-col-label">수정 시각</span><span class="sftp-col-resizer" data-local-resize="mtime" title="드래그하여 컬럼 너비 조절 (더블클릭 초기화)"></span></div>
+										</div>
+										<div id="local-fs-list" class="sftp-list" tabindex="0"></div>
+									</div>
+								</div>
+								<div class="pane-splitter-v" id="sftp-dual-splitter" role="separator" aria-orientation="vertical" title="드래그해 로컬/원격 패널 비율 조절 (더블클릭 초기화)" hidden></div>
+								<!-- Right: Remote SSH / WSL SFTP Explorer -->
+								<div class="sftp-pane" id="sftp-remote-pane">
+									<div class="sftp-bar">
+										<span class="sftp-pane-tag">원격</span>
+										<button type="button" id="sftp-up" class="icon-btn" title="상위 폴더 (Backspace)" aria-label="상위 폴더">
+											<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13V3.25"/><path d="M4 7l4-4 4 4"/></svg>
+										</button>
+										<input id="sftp-path" type="text" class="path-input" value="." spellcheck="false" autocomplete="off">
+										<button type="button" id="sftp-mkdir" class="icon-btn" title="새 폴더" aria-label="새 폴더">
+											<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M2 4.5A1.25 1.25 0 0 1 3.25 3.25H6.3l1.3 1.4h5.15A1.25 1.25 0 0 1 14 5.9v5.85A1.25 1.25 0 0 1 12.75 13h-9.5A1.25 1.25 0 0 1 2 11.75Z"/><path d="M8 7v3.5M6.25 8.75h3.5"/></svg>
+										</button>
+										<label class="icon-btn file-upload-icon" title="파일 업로드" aria-label="파일 업로드">
+											<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 10.75V3"/><path d="M4.75 6.25 8 3l3.25 3.25"/><path d="M2.75 11.5v1.25A1.25 1.25 0 0 0 4 14h8a1.25 1.25 0 0 0 1.25-1.25V11.5"/></svg>
+											<input id="sftp-upload-input" type="file" hidden multiple>
+										</label>
+									</div>
+									<div id="sftp-table-wrap" class="sftp-table-wrap">
+										<div class="sftp-cols" id="sftp-cols">
+											<div class="sftp-col-head" data-sftp-sort="name" title="이름"><span class="sftp-col-label">이름</span><span class="sftp-col-resizer" data-sftp-resize="name" title="드래그하여 컬럼 너비 조절 (더블클릭 초기화)"></span></div>
+											<div class="sftp-col-head" data-sftp-sort="size" title="크기"><span class="sftp-col-label">크기</span><span class="sftp-col-resizer" data-sftp-resize="size" title="드래그하여 컬럼 너비 조절 (더블클릭 초기화)"></span></div>
+											<div class="sftp-col-head" data-sftp-sort="mode" title="권한"><span class="sftp-col-label">권한</span><span class="sftp-col-resizer" data-sftp-resize="mode" title="드래그하여 컬럼 너비 조절 (더블클릭 초기화)"></span></div>
+											<div class="sftp-col-head" data-sftp-sort="mtime" title="수정 시각"><span class="sftp-col-label">수정 시각</span><span class="sftp-col-resizer" data-sftp-resize="mtime" title="드래그하여 컬럼 너비 조절 (더블클릭 초기화)"></span></div>
+										</div>
+										<div id="sftp-list" class="sftp-list" tabindex="0"></div>
+									</div>
+								</div>
+							</div>
+						</div>
+					</div>
+				</main>
+			</section>
+
+			<!-- ═══ TAB 3: DBConn (Exact vs Hoon DBConn Sidebar + Multi SQL Tabs + Collapsible Bottom Results Grid) ═══ -->
+			<section id="view-dbconn" class="module-view">
+				<aside class="sidebar" data-drawer="dbconn">
+					<div class="sidebar-title-bar">
+						<span class="sidebar-title">데이터베이스</span>
+						<div class="btn-row">
+							<button type="button" id="db-add-profile" class="icon-btn" title="커넥션 추가">
+								<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M8 3v10M3 8h10"/></svg>
+							</button>
+							<button type="button" id="db-add-url" class="icon-btn" title="URL로 커넥션 추가">
+								<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M6.75 9.25 9.25 6.75"/><path d="M5.5 7.5 4 9a2.47 2.47 0 0 0 3.5 3.5L9 11"/><path d="M10.5 8.5 12 7a2.47 2.47 0 0 0-3.5-3.5L7 5"/></svg>
+							</button>
+							<button type="button" id="db-add-folder" class="icon-btn" title="폴더 추가">
+								<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M2 4.5A1.25 1.25 0 0 1 3.25 3.25H6.3l1.3 1.4h5.15A1.25 1.25 0 0 1 14 5.9v5.85A1.25 1.25 0 0 1 12.75 13h-9.5A1.25 1.25 0 0 1 2 11.75Z"/><path d="M8 7v3.5M6.25 8.75h3.5"/></svg>
+							</button>
+							<button type="button" id="db-refresh-tree" class="icon-btn" title="새로고침">
+								<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M13 8a5 5 0 1 1-1.35-3.42"/><path d="M13 3.25v2.75h-2.75"/></svg>
+							</button>
+						</div>
+					</div>
+					<div class="sidebar-search-wrap">
+						<div class="sidebar-search-box">
+							<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M7.25 11.75a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9ZM13.5 13.5l-2.9-2.9"/></svg>
+							<input id="db-search" type="search" class="sidebar-search-input" placeholder="연결 · 객체 검색…">
+						</div>
+					</div>
+					<div class="db-sidebar-sections">
+						<div class="db-conn-section">
+							<div class="section-header-row"><span class="tree-section-label">연결</span></div>
+							<div id="db-profiles" class="tree-list section-scroll" tabindex="0"></div>
+						</div>
+						<div class="section-divider"></div>
+						<div class="db-history-section" id="db-history-section">
+							<div class="section-header-row clickable" id="db-history-toggle">
+								<span class="tree-section-label">쿼리 이력</span>
+								<button type="button" id="db-clear-history" class="icon-btn" title="쿼리 실행 이력 지우기">
+									<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M2.75 4.5h10.5M6 4.5V3.4a.9.9 0 0 1 .9-.9h2.2a.9.9 0 0 1 .9.9v1.1M4.1 4.5l.65 8.15a1.2 1.2 0 0 0 1.2 1.1h4.1a1.2 1.2 0 0 0 1.2-1.1l.65-8.15"/></svg>
+								</button>
+							</div>
+							<div id="db-history" class="tree-list section-scroll"></div>
+						</div>
+					</div>
+				</aside>
+				<div class="v-splitter" data-sidebar-splitter role="separator" aria-orientation="vertical" title="드래그해 사이드 패널 너비 조절 (더블클릭 초기화)"></div>
+				<main class="editor-area db-main">
+					<div class="editor-tabs-bar">
+						<div id="db-sql-tabs" class="tab-strip"></div>
+						<div class="editor-tab-actions">
+							<button type="button" id="db-new-tab" class="icon-btn" title="새 SQL 편집기" aria-label="새 SQL 편집기">
+								<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M8 3v10M3 8h10"/></svg>
+							</button>
+							<button type="button" id="db-run-stmt" class="icon-btn db-run-icon primary-icon" title="커서 위치 쿼리 실행 (Ctrl+Enter)" aria-label="커서 위치 쿼리 실행" disabled>
+								<svg viewBox="0 0 16 16" width="15" height="15" fill="currentColor"><path d="M4.25 3.1a.6.6 0 0 1 .92-.5l7.55 4.9a.6.6 0 0 1 0 1l-7.55 4.9a.6.6 0 0 1-.92-.5V3.1Z"/></svg>
+							</button>
+							<button type="button" id="db-run-all" class="icon-btn db-run-icon" title="전체(또는 선택 영역) 실행 (Ctrl+Shift+Enter)" aria-label="전체 실행" disabled>
+								<svg viewBox="0 0 16 16" width="15" height="15" fill="currentColor"><path d="M2.25 3.25a.55.55 0 0 1 .85-.46l5.3 3.75a.55.55 0 0 1 0 .92l-5.3 3.75a.55.55 0 0 1-.85-.46V3.25Zm6.25 0a.55.55 0 0 1 .85-.46l5.3 3.75a.55.55 0 0 1 0 .92l-5.3 3.75a.55.55 0 0 1-.85-.46V3.25Z" transform="translate(0 1)"/></svg>
+							</button>
+							<button type="button" id="db-explain-stmt" class="icon-btn db-run-icon" title="실행 계획 보기 (EXPLAIN)" aria-label="실행 계획 보기" disabled>
+								<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 13.5h11"/><path d="M4.5 13.5V9M8 13.5V5.5M11.5 13.5V3"/></svg>
+							</button>
+							<div class="layout-controls embed-only-controls">
+								<button type="button" class="icon-btn layout-toggle-btn" data-layout-toggle="sidebar" title="기본 사이드바 전환 (Ctrl+B)"></button>
+								<button type="button" class="icon-btn layout-toggle-btn" data-layout-toggle="panel" title="하단 패널 전환 (Ctrl+J)"></button>
+							</div>
+						</div>
+					</div>
+					<div class="split-workbench" id="db-split">
+						<div class="split-top">
+							<textarea id="db-sql" class="code-textarea sql-textarea" spellcheck="false" placeholder="SELECT * FROM ... (Ctrl+Enter: 커서 위치 쿼리 실행, Ctrl+Shift+Enter: 전체 실행)"></textarea>
+						</div>
+						<div class="h-splitter" id="db-panel-splitter" role="separator" aria-orientation="horizontal"></div>
+						<div id="db-results-panel" class="bottom-panel">
+							<div class="bottom-panel-header">
+								<div class="bottom-panel-tabs">
+									<span class="panel-tab active">쿼리 결과</span>
+									<div id="db-result-tabs" class="result-tab-strip"></div>
+								</div>
+								<div class="btn-row">
+									<span id="db-result-meta" class="muted">쿼리 실행 결과가 여기에 표시됩니다.</span>
+									<select id="db-copy-delim" class="select-compact" aria-label="복사 구분자">
+										<option value="\t">탭(TSV)</option>
+										<option value=",">쉼표(CSV)</option>
+										<option value=";">세미콜론(;)</option>
+										<option value="|">세로줄(|)</option>
+									</select>
+									<button type="button" id="db-copy-result" class="icon-btn" title="결과 복사" aria-label="결과 복사" disabled>
+										<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><rect x="5.5" y="5.5" width="7.5" height="8" rx="1.2"/><path d="M10.5 5.5V3.75A1.25 1.25 0 0 0 9.25 2.5H4.25A1.25 1.25 0 0 0 3 3.75v6.5A1.25 1.25 0 0 0 4.25 11.5H5.5"/></svg>
+									</button>
+									<button type="button" id="db-export-result" class="icon-btn" title="결과 내보내기 (CSV / JSON)" aria-label="결과 내보내기" disabled>
+										<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.5v7.5m0 0-3-3m3 3 3-3"/><path d="M2.75 11.5v1.25A1.25 1.25 0 0 0 4 14h8a1.25 1.25 0 0 0 1.25-1.25V11.5"/></svg>
+									</button>
+									<button type="button" id="db-close-results" class="icon-btn" title="하단 패널 닫기 (Ctrl+J)">
+										<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+									</button>
+								</div>
+							</div>
+							<div id="db-result-wrap" class="db-result-wrap" tabindex="0"></div>
+						</div>
+					</div>
+				</main>
+			</section>
+
+			<!-- ═══ TAB 4: Settings ═══ -->
+			<section id="view-settings" class="module-view">
+				<main class="editor-area settings-pane">
+					<div class="settings-grid">
+						<div class="card">
+							<h3>서버 & Blob 저장소</h3>
+							<dl class="kv-list" id="settings-server-info"></dl>
+						</div>
+						<div class="card" id="settings-pwa-card">
+							<h3>PWA 앱 설치 (PC · 모바일)</h3>
+							<p class="muted">브라우저 주소창 없이 독립 앱처럼 설치해 사용할 수 있습니다.</p>
+							<div id="settings-pwa-status" class="pwa-status-pill">확인 중…</div>
+							<div class="btn-row">
+								<button type="button" id="btn-pwa-install" class="btn primary">이 기기에 PWA 앱 설치</button>
+								<button type="button" id="btn-pwa-guide" class="btn small">설치 안내</button>
+							</div>
+						</div>
+						<div class="card">
+							<h3>SQL 쿼리 파일 관리 (Blob)</h3>
+							<p id="settings-sql-summary" class="muted" style="margin:0">불러오는 중…</p>
+							<div class="btn-row" style="flex-wrap:wrap">
+								<button type="button" id="btn-sql-refresh" class="btn small">새로고침</button>
+								<button type="button" id="btn-sql-clean-empty" class="btn small">빈 파일 정리</button>
+								<button type="button" id="btn-sql-clean-7d" class="btn small">7일 이상 정리</button>
+								<button type="button" id="btn-sql-clean-30d" class="btn small">30일 이상 정리</button>
+								<button type="button" id="btn-sql-clean-selected" class="btn small danger" disabled>선택 삭제</button>
+								<button type="button" id="btn-sql-clean-all" class="btn small danger">전체 정리</button>
+							</div>
+							<div id="settings-sql-list" class="sql-manage-list"></div>
+						</div>
+						<div class="card">
+							<h3>vs Hoon VSMM 연동 토큰</h3>
+							<p class="muted">vs Hoon 설정의 <code>vshoon.vsmm.htools.apiToken</code>에 붙여넣으면 원격 서버에서도 안전하게 VSMM 메모를 동기화할 수 있습니다.</p>
+							<div class="token-row">
+								<input id="settings-sync-token" type="text" readonly>
+								<button type="button" id="btn-copy-token" class="btn small primary">복사</button>
+								<button type="button" id="btn-rotate-token" class="btn small">재발급</button>
+							</div>
+						</div>
+						<div class="card">
+							<h3>암호화 볼트 마스터 암호 변경</h3>
+							<p class="muted">변경 시 저장된 VSsh·DBConn 암호화 파일이 새 암호로 즉시 재암호화됩니다.</p>
+							<form id="change-pw-form" class="stack-gap">
+								<input id="pw-current" type="password" placeholder="현재 마스터 암호" required>
+								<input id="pw-next" type="password" placeholder="새 마스터 암호 (최소 4자)" required minlength="4">
+								<button type="submit" class="btn primary">마스터 암호 변경</button>
+							</form>
+						</div>
+						<div class="card">
+							<h3>로컬 브리지 (내 PC WSL · SSH · DB 연결)</h3>
+							<p class="muted">원격 Htools 웹에서도 내 PC의 로컬 WSL 또는 사내망·VPN의 SSH/DB에 루프백(<code>127.0.0.1</code>)으로 직접 연결할 수 있습니다. <code>htools-agent.cjs</code>를 내려받아 <code>node htools-agent.cjs --install</code>(자동실행+백그라운드) 실행 후 토큰을 1회 입력하세요.</p>
+							<p id="settings-bridge-status" class="muted" style="margin:0"></p>
+							<div class="stack-gap">
+								<input id="settings-bridge-url" type="text" placeholder="http://127.0.0.1:3081">
+								<input id="settings-bridge-token" type="password" placeholder="로컬 브리지 토큰">
+								<div class="btn-row">
+									<button type="button" id="btn-bridge-download" class="btn small">에이전트 파일 다운로드</button>
+									<button type="button" id="btn-bridge-save" class="btn small primary">연결 테스트 및 저장</button>
+								</div>
+							</div>
+						</div>
+						<div class="card">
+							<h3>vs Hoon VSsh 세션 가져오기</h3>
+							<p class="muted">vs Hoon의 <code>sessions.json</code> 내용을 붙여넣어 암호화 저장소로 가져올 수 있습니다.</p>
+							<textarea id="vssh-import-json" class="code-textarea compact-ta" placeholder='{"version":1,"nodes":[...]}'></textarea>
+							<button type="button" id="btn-vssh-import" class="btn small primary">가져오기</button>
+						</div>
+					</div>
+				</main>
+			</section>
+		</div>
+
+		<!-- vs Hoon Status Bar (24px, DB controls on left, Sidebar & Panel toggle buttons on far right) -->
+		<footer class="statusbar" id="desktop-statusbar">
+			<div class="statusbar-left">
+				<span class="statusbar-item accent statusbar-brand">vs Hoon · Htools</span>
+				<div id="statusbar-db-controls" class="statusbar-db-controls" hidden>
+					<button type="button" id="db-conn-picker-btn" class="statusbar-picker-btn" title="활성 DB 연결 선택" aria-haspopup="menu" aria-expanded="false">
+						<img id="statusbar-db-icon" class="db-dialect-icon statusbar-db-icon" src="/icons/dialects/postgres-off.svg" alt="" hidden>
+						<span id="statusbar-db-label" class="statusbar-picker-label">DB: 연결 없음</span>
+						<svg class="statusbar-caret" viewBox="0 0 12 12" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5 6 7.5 9 4.5"/></svg>
+					</button>
+					<button type="button" id="db-rows-picker-btn" class="statusbar-picker-btn" title="결과 최대 행 수" aria-haspopup="menu" aria-expanded="false">
+						<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"><path d="M2.5 4h11M2.5 8h11M2.5 12h7"/></svg>
+						<span id="statusbar-rows-label" class="statusbar-picker-label">1,000행</span>
+						<svg class="statusbar-caret" viewBox="0 0 12 12" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5 6 7.5 9 4.5"/></svg>
+					</button>
+				</div>
+			</div>
+			<div class="statusbar-right">
+				<span class="statusbar-item statusbar-meta" id="statusbar-port">Port 3080</span>
+				<span class="statusbar-item statusbar-meta">AES-256-GCM 잠금 해제됨</span>
+				<div class="layout-controls statusbar-layout-controls" aria-label="레이아웃 전환">
+					<button type="button" class="icon-btn layout-toggle-btn" data-layout-toggle="sidebar" title="기본 사이드바 전환 (Ctrl+B)" aria-label="기본 사이드바 전환"></button>
+					<button type="button" class="icon-btn layout-toggle-btn" data-layout-toggle="panel" title="하단 패널 전환 (Ctrl+J)" aria-label="하단 패널 전환"></button>
+				</div>
+			</div>
+		</footer>
+
+		<!-- Mobile Bottom Navigation (hidden on desktop/web) -->
+		<nav class="mobile-bottom-nav" aria-label="하단 탭">
+			<button type="button" class="bottom-btn active" data-tab="vsmm">
+				<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="1.5 1.5 21 21" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 7.4V4.6a2 2 0 0 0-2-2H6.5a2 2 0 0 0-2 2v14.8a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2"/><path d="M2.7 7.6h3.6M2.7 12h3.6M2.7 16.4h3.6"/><path d="M9.2 7.8h4.6M9.2 11.6h3"/><path d="M19 8.6a1.55 1.55 0 0 1 2.2 2.2l-6.6 6.6-3 .75.75-3L19 8.6Z"/></svg>
+				<span>VSMM</span>
+			</button>
+			<button type="button" class="bottom-btn" data-tab="vssh">
+				<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none"><rect x="2" y="3" width="20" height="18" rx="2" stroke="currentColor" stroke-width="1.6"/><path d="M6 9L10 12L6 15" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 15H18" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+				<span>VSsh</span>
+			</button>
+			<button type="button" class="bottom-btn" data-tab="dbconn">
+				<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5.5" rx="7.5" ry="3"/><path d="M4.5 5.5v6c0 1.657 3.358 3 7.5 3s7.5-1.343 7.5-3v-6"/><path d="M4.5 11.5v6c0 1.657 3.358 3 7.5 3s7.5-1.343 7.5-3v-6"/></svg>
+				<span>DBConn</span>
+			</button>
+			<button type="button" class="bottom-btn" data-tab="settings">
+				<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>
+				<span>설정</span>
+			</button>
+		</nav>
+	</div>
+
+	<!-- Generic Internal Modal (replaces all browser alert/confirm/prompt) -->
+	<div id="modal-backdrop" class="modal-backdrop" hidden>
+		<div class="modal-dialog" role="dialog" aria-modal="true">
+			<div class="modal-header">
+				<strong id="modal-title"></strong>
+				<button type="button" id="modal-close" class="icon-btn" aria-label="닫기">
+					<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+				</button>
+			</div>
+			<div id="modal-body" class="modal-body"></div>
+		</div>
+	</div>
+
+	<!-- Internal Context Menu (replaces browser context menu) -->
+	<div id="context-menu" class="context-menu" role="menu" hidden></div>
+
+	<!-- Statusbar Upward Picker Popover (DB connection & row limit) -->
+	<div id="statusbar-picker-menu" class="statusbar-picker-menu" role="menu" hidden></div>
+
+	<!-- SQL Autocomplete Popup (Ctrl+Space) -->
+	<div id="sql-suggest-popup" class="sql-suggest-popup" role="listbox" aria-label="SQL 자동완성" hidden></div>
+
+	<!-- Toast -->
+	<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+	<script src="/vendor/xterm/xterm.js"></script>
+	<script src="/vendor/xterm/addon-fit.js"></script>
+	<script src="/vendor/blocknote/vsmm-blocknote.js"></script>
+	<script type="module" src="/app.js?v=27"></script>
+</body>
+</html>

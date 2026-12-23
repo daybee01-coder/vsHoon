@@ -18,6 +18,9 @@
 # Archived / on-hold prototypes isolated from the main product tree.
 /archive/
 
+# Htools runtime blob & encrypted vault data.
+/htools/blob/
+
 node_modules/
 /out*/
 # Windows package output. Produced by `npm run core -- run gulp vscode-win32-x64`.
