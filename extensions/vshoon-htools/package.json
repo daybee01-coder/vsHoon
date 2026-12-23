@@ -1,0 +1,85 @@
+{
+	"name": "vshoon-htools",
+	"displayName": "Htools",
+	"description": "%description%",
+	"version": "0.1.0",
+	"publisher": "vshoon",
+	"private": true,
+	"license": "MIT",
+	"engines": {
+		"vscode": "^1.137.0"
+	},
+	"categories": ["Other"],
+	"extensionKind": ["ui"],
+	"capabilities": {
+		"untrustedWorkspaces": { "supported": true },
+		"virtualWorkspaces": true
+	},
+	"main": "./out/extension.js",
+	"l10n": "./l10n",
+	"scripts": {
+		"compile": "gulp compile-extension:vshoon-htools",
+		"watch": "gulp watch-extension:vshoon-htools"
+	},
+	"contributes": {
+		"viewsContainers": {
+			"activitybar": [
+				{
+					"id": "vshoon-htools",
+					"title": "Htools",
+					"icon": "resources/htools.svg"
+				}
+			]
+		},
+		"views": {
+			"vshoon-htools": [
+				{
+					"type": "webview",
+					"id": "vshoon.htools.launcher",
+					"name": "Htools"
+				}
+			]
+		},
+		"commands": [
+			{
+				"command": "vshoon.htools.open",
+				"title": "%command.open%",
+				"category": "Htools",
+				"icon": "$(browser)"
+			},
+			{
+				"command": "vshoon.htools.reload",
+				"title": "%command.reload%",
+				"category": "Htools",
+				"icon": "$(refresh)"
+			},
+			{
+				"command": "vshoon.htools.openInBrowser",
+				"title": "%command.openInBrowser%",
+				"category": "Htools",
+				"icon": "$(link-external)"
+			},
+			{
+				"command": "vshoon.htools.configure",
+				"title": "%command.configure%",
+				"category": "Htools",
+				"icon": "$(settings-gear)"
+			}
+		],
+		"configuration": {
+			"title": "Htools",
+			"properties": {
+				"vshoon.htools.serverUrl": {
+					"type": "string",
+					"default": "http://127.0.0.1:3080",
+					"description": "%config.serverUrl%"
+				},
+				"vshoon.htools.embedThemeSync": {
+					"type": "boolean",
+					"default": true,
+					"description": "%config.embedThemeSync%"
+				}
+			}
+		}
+	}
+}

@@ -1,0 +1,13 @@
+{
+	"Htools": "Htools",
+	"Open Htools": "Htools 열기",
+	"Reload": "다시 연결",
+	"Configure Server URL": "서버 주소 설정",
+	"Open in Browser": "브라우저에서 열기",
+	"Cannot connect to Htools server ({0}).": "Htools 서버({0})에 연결할 수 없습니다.",
+	"Start the Htools Node.js server on port 3080 or update the server URL in settings.": "포트 3080에서 Htools Node.js 서버를 실행하거나 설정에서 서버 주소를 변경하세요.",
+	"Enter Htools server URL": "Htools 서버 주소를 입력하세요",
+	"Enter a valid http:// or https:// URL.": "유효한 http:// 또는 https:// 주소를 입력하세요.",
+	"Htools opens in full-screen main view.": "Htools가 메인 전체 화면으로 열립니다.",
+	"Open Full-Screen View": "전체 화면 열기"
+}

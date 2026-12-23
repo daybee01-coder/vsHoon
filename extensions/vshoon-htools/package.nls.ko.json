@@ -1,0 +1,9 @@
+{
+	"description": "Htools 크로스플랫폼 PWA 워크스페이스를 vs Hoon 메인 전체 화면으로 표시합니다.",
+	"command.open": "Htools 열기",
+	"command.reload": "Htools 새로 고침",
+	"command.openInBrowser": "외부 브라우저에서 Htools 열기",
+	"command.configure": "Htools 서버 주소 설정",
+	"config.serverUrl": "Htools Node.js 서버 주소입니다(기본값: http://127.0.0.1:3080).",
+	"config.embedThemeSync": "임베드된 Htools 화면의 다크/라이트 테마를 vs Hoon 테마에 자동으로 맞춥니다."
+}

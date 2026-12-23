@@ -40,7 +40,8 @@ const filterTitles: Record<VShoonEditorTabFilterValue, ILocalizedString> = {
 	main: localize2('vshoonEditorTabFilter.main', "Main Editors"),
 	ssh: localize2('vshoonEditorTabFilter.ssh', "SSH Terminals"),
 	sql: localize2('vshoonEditorTabFilter.sql', "SQL Editors"),
-	vsmm: localize2('vshoonEditorTabFilter.vsmm', "VSMM Notes")
+	vsmm: localize2('vshoonEditorTabFilter.vsmm', "VSMM Notes"),
+	htools: localize2('vshoonEditorTabFilter.htools', "Htools")
 };
 
 function registerFilterAction(filter: VShoonEditorTabFilterValue, order: number): void {
@@ -72,6 +73,7 @@ registerFilterAction('main', 1);
 registerFilterAction('ssh', 2);
 registerFilterAction('sql', 3);
 registerFilterAction('vsmm', 4);
+registerFilterAction('htools', 5);
 
 CommandsRegistry.registerCommand('_vshoon.editorTabs.setVsmmFolder', (_accessor, folder?: unknown) => {
 	vshoonEditorTabFilter.setVsmmNotesRoot(typeof folder === 'string' && folder.trim() ? folder : undefined);

@@ -89,7 +89,7 @@ Copilot 변경의 충돌 위험도는 낮다. `compile-copilot-extension-build`�
 
 ## VSH-0017 — 편집기 탭 그룹 필터
 
-- 목적: 편집기 제목 도구 모음의 필터 버튼으로 **모든 편집기 / 메인 편집기 / SSH 터미널 / SQL 편집기 / VSMM 메모** 중
+- 목적: 편집기 제목 도구 모음의 필터 버튼으로 **모든 편집기 / 메인 편집기 / SSH 터미널 / SQL 편집기 / VSMM 메모 / Htools** 중
   하나를 고르면 그 그룹의 탭만 탭 막대에 보이고 나머지는 숨긴다. 편집기는 닫지 않는다.
 - 수정한 upstream 파일: `src/vs/workbench/browser/parts/editor/multiEditorTabsControl.ts`,
   `src/vs/workbench/browser/parts/sidebar/sidebarPart.ts`.
@@ -98,18 +98,18 @@ Copilot 변경의 충돌 위험도는 낮다. `compile-copilot-extension-build`�
   스크롤, 고정 탭 위치) 탭을 빼는 대신 표시만 끈다.
 - VShoon 소유 구현: `src/vs/vshoon/common/editorTabFilter.ts`(분류, 창 단위 필터 상태, 그룹 context key
   연결), `src/vs/vshoon/browser/editorTabFilter.ts`(제목 도구 모음 드롭다운과 명령 팔레트 명령
-  `vshoon.editorTabs.show.{all,main,ssh,sql,vsmm}`).
-- 분류: 편집기 영역 터미널(`workbench.editors.terminal`, VSsh SSH·WSL 세션) → SSH, VSMM 커스텀 편집기·웹뷰(`vshoon.vsmm.*`) 및 `.vsmm`/`.vsmm.md` 파일 → VSMM, 언어가 `sql`이거나
+  `vshoon.editorTabs.show.{all,main,ssh,sql,vsmm,htools}`).
+- 분류: 편집기 영역 터미널(`workbench.editors.terminal`, VSsh SSH·WSL 세션) → SSH, Htools 풀스크린 웹뷰(`vshoon.htools.*`) → Htools, VSMM 커스텀 편집기·웹뷰(`vshoon.vsmm.*`) 및 `.vsmm`/`.vsmm.md` 파일 → VSMM, 언어가 `sql`이거나
   확장자가 `.sql`인 편집기(DBConn의 제목 없는 스크립트 포함) → SQL, 나머지 → 메인.
 - 동작: seam은 세 곳이다. (1) 필터가 바뀌면 각 그룹이 활성 편집기가 숨겨질 경우 그 그룹에서 가장 최근에 쓴
   보이는 편집기로 바꾸고 탭을 다시 그린다. 해당 그룹에 맞는 편집기가 없으면 활성 탭 하나만 남긴다.
   (2) 빠른 열기·탐색기·확장 명령으로 다른 그룹의 편집기가 활성화되면 필터가 그 그룹으로 따라간다.
-  (3) 탭을 그릴 때 활성 탭이 아니고 필터에 맞지 않으면 `display: none`. (4) 사이드바가 탐색기·VSsh·Database·VSMM 뷰
-  컨테이너를 열면 각각 메인·SSH·SQL·VSMM으로 전환한다(`showForViewContainer`). 사이드바 뷰 컨테이너 전환을 알려 주는 확장
+  (3) 탭을 그릴 때 활성 탭이 아니고 필터에 맞지 않으면 `display: none`. (4) 사이드바가 탐색기·VSsh·Database·VSMM·Htools 뷰
+  컨테이너를 열면 각각 메인·SSH·SQL·VSMM·Htools로 전환한다(`showForViewContainer`). 사이드바 뷰 컨테이너 전환을 알려 주는 확장
   API가 없고 탐색기는 코어 뷰라 `SidebarPart`의 `onDidPaneCompositeOpen`에 한 줄을 붙였다.
-  (5) VSMM 필터(`vsmm`, `hidesTabBar === true`)가 활성인 동안에는 `MultiEditorTabsControl.visible`을 `false`로 두고
+  (5) VSMM(`vsmm`) 또는 Htools(`htools`) 필터(`hidesTabBar === true`)가 활성인 동안에는 `MultiEditorTabsControl.visible`을 `false`로 두고
   `groupView.relayout()`을 호출해 상단 편집기 탭 막대를 완전히 숨긴다(높이 0px). 다른 사이드바 뷰(탐색기·VSsh·DBConn·소스 제어 등)로
-  이동하거나 비-VSMM 편집기를 열면 직전 비-VSMM 필터 또는 해당 그룹으로 복귀해 상단 탭 막대를 즉시 복원한다.
+  이동하거나 일반 편집기를 열면 직전 비숨김 필터 또는 해당 그룹으로 복귀해 상단 탭 막대를 즉시 복원한다.
 - 의존 symbol/service: `MultiEditorTabsControl.redrawTab`, `handleOpenedEditors`, `IEditorGroupView.getEditors`·
   `openEditor`, `EditorTabsControl.contextKeyService`, `MenuId.EditorTitle`, `TerminalEditorInput.ID`,
   `FileEditorInput`/`UntitledTextEditorInput`의 `getLanguageId()`.
@@ -299,14 +299,14 @@ What shipping it means:
 
 ## VSH-0005 — VShoon Extension Build Registration
 
-- 목적: VShoon bundled 계약 샘플과 병합한 네 확장(DBConn, Decom, VSsh, VSearch), Spring 실행 확장, VSMM 메모 확장, 터미널 PATH에 `vshoon` 명령을 넣는 시작 확장을 upstream의 built-in
+- 목적: VShoon bundled 계약 샘플과 병합한 네 확장(DBConn, Decom, VSsh, VSearch), Spring 실행 확장, VSMM 메모 확장, Htools 풀스크린 확장, 터미널 PATH에 `vshoon` 명령을 넣는 시작 확장을 upstream의 built-in
   extension compile/watch 작업에 포함한다.
 - 수정한 upstream 파일: `build/gulpfile.extensions.ts`.
 - 이유: upstream은 시작 시간을 줄이기 위해 extension `tsconfig.json` 경로를 정적 배열로
   관리하므로 overlay 디렉터리만 추가해서는 gulp compile task가 만들어지지 않는다.
 - 의존성: `extensions/vshoon-ui-sample`, `extensions/vshoon-dbconn`, `extensions/vshoon-decom`, `extensions/vshoon-vssh`,
-  `extensions/vshoon-vsearch`, `extensions/vshoon-spring`, `extensions/vshoon-vsmm`, `extensions/vshoon-start`의 `tsconfig.json`과 upstream extension gulp task 생성기.
-- 충돌 위험도: 낮음. 정적 compile 목록에 여덟 항목을 추가한다.
+  `extensions/vshoon-vsearch`, `extensions/vshoon-spring`, `extensions/vshoon-vsmm`, `extensions/vshoon-htools`, `extensions/vshoon-start`의 `tsconfig.json`과 upstream extension gulp task 생성기.
+- 충돌 위험도: 낮음. 정적 compile 목록에 아홉 항목을 추가한다.
 - 검증: 각 VShoon extension의 대상 compile task와 전체 `compile-extensions`. VSMM은 `npm run test:vsmm`에서 컴파일과 저장·변환을 검증한다.
 - 제거 조건: upstream이 overlay extension을 자동 탐색하거나 VShoon이 별도 extension 빌드
   파이프라인을 소유하게 되는 경우.

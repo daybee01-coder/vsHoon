@@ -22,11 +22,12 @@ suite('VShoon Editor Tab Filter', () => {
 	const vsmmSource: IVShoonEditorTab = { typeId: 'workbench.editors.files.fileEditorInput', resource: URI.file('/notes/Legacy.vsmm.md') };
 	const vsmmTextNote: IVShoonEditorTab = { typeId: 'workbench.editors.files.fileEditorInput', resource: URI.file('/notes/Plain.txt') };
 	const projectTextFile: IVShoonEditorTab = { typeId: 'workbench.editors.files.fileEditorInput', resource: URI.file('/project/Notes.txt') };
+	const htoolsWebview: IVShoonEditorTab = { typeId: 'workbench.editors.webviewInput', editorId: 'mainThreadWebview-vshoon.htools.app', viewType: 'mainThreadWebview-vshoon.htools.app', resource: undefined };
 
-	test('classifies terminals as SSH, SQL by language or extension, VSMM by viewType or extension, everything else as main', () => {
+	test('classifies terminals as SSH, SQL by language or extension, VSMM/Htools by viewType or extension, everything else as main', () => {
 		assert.deepStrictEqual(
-			[terminal, javaFile, sqlFile, untitledSql, untitledText, vsmmNote, vsmmConverter, vsmmSource, vsmmTextNote, projectTextFile].map(editor => classifyVShoonEditorTab(editor, '/notes')),
-			['ssh', 'main', 'sql', 'sql', 'main', 'vsmm', 'vsmm', 'vsmm', 'vsmm', 'main']
+			[terminal, javaFile, sqlFile, untitledSql, untitledText, vsmmNote, vsmmConverter, vsmmSource, vsmmTextNote, projectTextFile, htoolsWebview].map(editor => classifyVShoonEditorTab(editor, '/notes')),
+			['ssh', 'main', 'sql', 'sql', 'main', 'vsmm', 'vsmm', 'vsmm', 'vsmm', 'main', 'htools']
 		);
 	});
 
@@ -65,7 +66,7 @@ suite('VShoon Editor Tab Filter', () => {
 		assert.deepStrictEqual(filters, ['ssh', 'ssh', 'sql', 'vsmm', 'main']);
 	});
 
-	test('hides the top editor tab bar only while VSMM is active and restores it on other views or non-VSMM editors', () => {
+	test('hides the top editor tab bar while VSMM or Htools is active and restores it on other views or editors', () => {
 		const filter = store.add(new VShoonEditorTabFilter());
 		filter.setVsmmNotesRoot('/notes');
 
@@ -81,6 +82,12 @@ suite('VShoon Editor Tab Filter', () => {
 		record();
 		filter.showForViewContainer('workbench.view.scm');
 		record();
+		filter.showForViewContainer('workbench.view.extension.vshoon-htools');
+		record();
+		filter.reveal(htoolsWebview);
+		record();
+		filter.showForViewContainer('workbench.view.scm');
+		record();
 		filter.showForViewContainer('workbench.view.extension.vshoon-vsmm');
 		record();
 		filter.reveal(javaFile);
@@ -91,6 +98,9 @@ suite('VShoon Editor Tab Filter', () => {
 			{ filter: 'main', hidesTabBar: false },
 			{ filter: 'vsmm', hidesTabBar: true },
 			{ filter: 'vsmm', hidesTabBar: true },
+			{ filter: 'main', hidesTabBar: false },
+			{ filter: 'htools', hidesTabBar: true },
+			{ filter: 'htools', hidesTabBar: true },
 			{ filter: 'main', hidesTabBar: false },
 			{ filter: 'vsmm', hidesTabBar: true },
 			{ filter: 'main', hidesTabBar: false }

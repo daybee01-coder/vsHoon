@@ -42,9 +42,16 @@ function fetchCore() {
 
 		// GIT_LFS_SKIP_SMUDGE only covers git run through this script. Disabling the smudge
 		// filter in the core's own config makes it stick for any git command anyone runs
-		// there, so the ~271 MB of LFS fixtures stay pointer files.
-		git(['config', 'filter.lfs.smudge', 'git-lfs smudge --skip -- %f']);
-		git(['config', 'filter.lfs.process', 'git-lfs filter-process --skip']);
+		// there, so the ~271 MB of LFS fixtures stay pointer files even without git-lfs installed.
+		const hasGitLfs = spawnSync('git-lfs', ['version'], { stdio: 'ignore' }).status === 0;
+		if (hasGitLfs) {
+			git(['config', 'filter.lfs.smudge', 'git-lfs smudge --skip -- %f']);
+			git(['config', 'filter.lfs.process', 'git-lfs filter-process --skip']);
+		} else {
+			git(['config', 'filter.lfs.smudge', 'cat']);
+			git(['config', 'filter.lfs.clean', 'cat']);
+			git(['config', 'filter.lfs.required', 'false']);
+		}
 	}
 
 	// The overlay and installed dependencies live inside the core but are not part of it. This is

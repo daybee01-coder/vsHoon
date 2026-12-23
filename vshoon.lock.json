@@ -17,6 +17,7 @@
 		"extensions/vshoon-ui-sample",
 		"extensions/vshoon-spring",
 		"extensions/vshoon-vsmm",
+		"extensions/vshoon-htools",
 		"extensions/vshoon-language-pack-ko",
 		"resources/win32/VisualElementsManifest.xml",
 		"resources/win32/code.ico",

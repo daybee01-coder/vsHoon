@@ -1,0 +1,9 @@
+{
+	"description": "Open the Htools cross-platform PWA workspace inside vs Hoon in full-screen main view.",
+	"command.open": "Open Htools",
+	"command.reload": "Reload Htools",
+	"command.openInBrowser": "Open Htools in External Browser",
+	"command.configure": "Configure Htools Server URL",
+	"config.serverUrl": "Base URL of the Htools Node.js server (default: http://127.0.0.1:3080).",
+	"config.embedThemeSync": "Synchronize the embedded Htools color theme with the active vs Hoon theme."
+}

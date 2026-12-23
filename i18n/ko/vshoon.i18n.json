@@ -79,7 +79,8 @@
 			"vshoonEditorTabFilter.main": "메인 편집기",
 			"vshoonEditorTabFilter.ssh": "SSH 터미널",
 			"vshoonEditorTabFilter.sql": "SQL 편집기",
-			"vshoonEditorTabFilter.vsmm": "VSMM 메모"
+			"vshoonEditorTabFilter.vsmm": "VSMM 메모",
+			"vshoonEditorTabFilter.htools": "Htools"
 		},
 		"vs/vshoon/common/windowsTaskbar": {
 			"vshoon.taskbar.newWindow": "새 창",

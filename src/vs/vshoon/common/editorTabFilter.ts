@@ -10,29 +10,31 @@ import { URI } from '../../base/common/uri.js';
 import { IContextKeyService, RawContextKey } from '../../platform/contextkey/common/contextkey.js';
 
 /** The editor tab group an editor belongs to. */
-export type VShoonEditorTabKind = 'main' | 'ssh' | 'sql' | 'vsmm';
+export type VShoonEditorTabKind = 'main' | 'ssh' | 'sql' | 'vsmm' | 'htools';
 
 /** Which editor tabs the tab bar shows. */
 export type VShoonEditorTabFilterValue = VShoonEditorTabKind | 'all';
 
-export const VSHOON_EDITOR_TAB_FILTERS: readonly VShoonEditorTabFilterValue[] = ['all', 'main', 'ssh', 'sql', 'vsmm'];
+export const VSHOON_EDITOR_TAB_FILTERS: readonly VShoonEditorTabFilterValue[] = ['all', 'main', 'ssh', 'sql', 'vsmm', 'htools'];
 
 /** `TerminalEditorInput.ID`: VSsh and WSL sessions open as terminals in the editor area. */
 const TERMINAL_EDITOR_TYPE_ID = 'workbench.editors.terminal';
 const SQL_LANGUAGE_ID = 'sql';
 const VSMM_VIEW_TYPE_PREFIX = 'vshoon.vsmm.';
+const HTOOLS_VIEW_TYPE_PREFIX = 'vshoon.htools.';
 const MAIN_THREAD_WEBVIEW_PREFIX = 'mainThreadWebview-';
 
 /**
  * Side bar view containers that bring their editor tab group with them: the Explorer works on
- * main editors, VSsh on SSH terminals, DBConn on SQL editors, and VSMM on notes/converter tabs.
- * Other containers leave the filter alone.
+ * main editors, VSsh on SSH terminals, DBConn on SQL editors, VSMM on notes/converter tabs,
+ * and Htools on the full-screen Htools webview. Other containers leave the filter alone.
  */
 const VIEW_CONTAINER_TAB_KINDS: ReadonlyMap<string, VShoonEditorTabKind> = new Map([
 	['workbench.view.explorer', 'main'],
 	['workbench.view.extension.vssh', 'ssh'],
 	['workbench.view.extension.dbconn', 'sql'],
-	['workbench.view.extension.vshoon-vsmm', 'vsmm']
+	['workbench.view.extension.vshoon-vsmm', 'vsmm'],
+	['workbench.view.extension.vshoon-htools', 'htools']
 ]);
 
 /** Holds the active filter for every editor group's tab bar and editor title toolbar. */
@@ -54,14 +56,22 @@ function isLanguageAware(editor: IVShoonEditorTab): editor is IVShoonEditorTab &
 	return typeof (editor as Partial<ILanguageAwareEditorTab>).getLanguageId === 'function';
 }
 
-function isVsmmViewType(value: string | undefined): boolean {
+function hasPrefixedViewType(value: string | undefined, prefix: string): boolean {
 	if (!value) {
 		return false;
 	}
 	const normalized = value.startsWith(MAIN_THREAD_WEBVIEW_PREFIX)
 		? value.slice(MAIN_THREAD_WEBVIEW_PREFIX.length)
 		: value;
-	return normalized.startsWith(VSMM_VIEW_TYPE_PREFIX);
+	return normalized.startsWith(prefix);
+}
+
+function isVsmmViewType(value: string | undefined): boolean {
+	return hasPrefixedViewType(value, VSMM_VIEW_TYPE_PREFIX);
+}
+
+function isHtoolsViewType(value: string | undefined): boolean {
+	return hasPrefixedViewType(value, HTOOLS_VIEW_TYPE_PREFIX);
 }
 
 function normalizeFolderPrefix(path: string | undefined): string | undefined {
@@ -106,6 +116,10 @@ export function classifyVShoonEditorTab(editor: IVShoonEditorTab, vsmmNotesRoot?
 		return 'ssh';
 	}
 
+	if (isHtoolsViewType(editor.editorId) || isHtoolsViewType(editor.viewType)) {
+		return 'htools';
+	}
+
 	if (isVsmmViewType(editor.editorId) || isVsmmViewType(editor.viewType) || isVsmmResource(editor.resource, normalizeFolderPrefix(vsmmNotesRoot))) {
 		return 'vsmm';
 	}
@@ -125,16 +139,16 @@ export class VShoonEditorTabFilter extends Disposable {
 	readonly onDidChange: Event<void> = this._onDidChange.event;
 
 	private _filter: VShoonEditorTabFilterValue = 'all';
-	private _lastNonVsmmFilter: VShoonEditorTabFilterValue = 'all';
+	private _lastVisibleTabBarFilter: VShoonEditorTabFilterValue = 'all';
 	private _vsmmNotesRoot: string | undefined;
 
 	get filter(): VShoonEditorTabFilterValue {
 		return this._filter;
 	}
 
-	/** Hides the top editor tab bar while the VSMM notes view is active. */
+	/** Hides the top editor tab bar while VSMM or Htools full-screen mode is active. */
 	get hidesTabBar(): boolean {
-		return this._filter === 'vsmm';
+		return this._filter === 'vsmm' || this._filter === 'htools';
 	}
 
 	get vsmmNotesRoot(): string | undefined {
@@ -150,8 +164,8 @@ export class VShoonEditorTabFilter extends Disposable {
 	}
 
 	setFilter(filter: VShoonEditorTabFilterValue): void {
-		if (filter !== 'vsmm') {
-			this._lastNonVsmmFilter = filter;
+		if (filter !== 'vsmm' && filter !== 'htools') {
+			this._lastVisibleTabBarFilter = filter;
 		}
 		if (this._filter !== filter) {
 			this._filter = filter;
@@ -170,13 +184,13 @@ export class VShoonEditorTabFilter extends Disposable {
 		}
 	}
 
-	/** Shows the editor tab group that goes with a side bar view container, restoring tabs when leaving VSMM. */
+	/** Shows the editor tab group that goes with a side bar view container, restoring tabs when leaving VSMM/Htools. */
 	showForViewContainer(viewContainerId: string): void {
 		const kind = VIEW_CONTAINER_TAB_KINDS.get(viewContainerId);
 		if (kind) {
 			this.setFilter(kind);
-		} else if (this._filter === 'vsmm') {
-			this.setFilter(this._lastNonVsmmFilter);
+		} else if (this.hidesTabBar) {
+			this.setFilter(this._lastVisibleTabBarFilter);
 		}
 	}
 }
