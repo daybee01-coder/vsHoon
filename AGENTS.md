@@ -249,6 +249,7 @@ VShoon 기능을 비활성화하면 upstream 동작과 같아야 한다.
 ## 12. 패키징
  - 패키징은 직접 실행할거니 안해도됨
  - 테스트 시 빌드하는건 알아서하셈
+ - Htools 웹 운영에 반영할 기능 변경은 검증, `ghcr.io/daybee01-coder/htools:latest` 푸시, `/app/Htools`의 Docker Compose 재배포, 정상 응답 확인까지 이어서 진행한다. Git 원격 푸시는 별도로 요청받은 경우에 진행한다.
 
 
 ## 13. 추가개발
