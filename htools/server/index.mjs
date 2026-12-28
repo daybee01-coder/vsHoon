@@ -10,6 +10,7 @@ import { convertTemplate, markdownToHtml } from './converter.mjs';
 import { CryptoVault } from './cryptoVault.mjs';
 import { DbconnService } from './dbconnService.mjs';
 import { SqlStore } from './sqlStore.mjs';
+import { maxImageBytes, readImage, saveImage } from './vsmmImages.mjs';
 import { renderMarkdownHtml, VsmmStore } from './vsmmStore.mjs';
 import { VsshService } from './vsshService.mjs';
 
@@ -393,6 +394,17 @@ export function createHtoolsServer(options = {}) {
 			// ── VSMM (Blob-backed notes & vs Hoon VSMM Sync) ──────────────
 			if (pathname.startsWith('/api/vsmm/')) {
 				requireVsmmAccess(req, res);
+
+				if (pathname === '/api/vsmm/image' && req.method === 'PUT') {
+					const { data } = await readJsonBody(req, Math.ceil(maxImageBytes / 3) * 4 + 1024);
+					sendJson(res, 200, { url: await saveImage(config.vsmmDir, data) });
+					return;
+				}
+				if (pathname === '/api/vsmm/image' && req.method === 'GET') {
+					const data = await readImage(config.vsmmDir, url.searchParams.get('url'));
+					sendJson(res, 200, { data }, { 'Cache-Control': 'no-store' });
+					return;
+				}
 
 				if (req.method === 'GET' && pathname === '/api/vsmm/tree') {
 					const by = url.searchParams.get('by') || 'name';

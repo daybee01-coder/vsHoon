@@ -3,6 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { imageReferences, readImage, saveImage } from './images';
 import { randomBytes } from 'node:crypto';
 import { lstat, mkdir, readdir, readFile, realpath, unlink, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
@@ -98,6 +99,11 @@ export class Notes implements vscode.WebviewViewProvider, vscode.Disposable {
 		this.sort = normalizeSortOption(context.globalState.get<NoteSortOption>(sortKey));
 		this.setFolder(context.globalState.get<string>(folderKey));
 		this.tabListener = vscode.Disposable.from(
+			vscode.workspace.onDidChangeConfiguration(event => {
+				if (event.affectsConfiguration('vshoon.vsmm.htools') || event.affectsConfiguration('vshoon.htools.serverUrl')) {
+					this.syncedImages.clear();
+				}
+			}),
 			vscode.window.tabGroups.onDidChangeTabs(() => this.sendActiveNote()),
 			vscode.window.tabGroups.onDidChangeTabGroups(() => this.sendActiveNote()),
 			vscode.window.onDidChangeActiveTextEditor(editor => {
@@ -261,6 +267,7 @@ export class Notes implements vscode.WebviewViewProvider, vscode.Disposable {
 
 	private setFolder(folder: string | undefined): void {
 		this.folder = folder;
+		this.syncedImages.clear();
 		this.meta = emptyMeta();
 		this.selectedIds = [];
 		this.knownSavedRev.clear();
@@ -1185,6 +1192,53 @@ export class Notes implements vscode.WebviewViewProvider, vscode.Disposable {
 		void vscode.window.showWarningMessage(vscode.l10n.t("VSMM server sync failed: {0}", errorText(error)));
 	}
 
+	async image(uri: vscode.Uri, action: 'read' | 'save', value: string): Promise<string> {
+		const root = this.folder;
+		const id = this.idForUri(uri);
+		if (!root || !id) {
+			throw new Error(vscode.l10n.t("This item is outside the notes folder."));
+		}
+		await this.checkedNote(id);
+		if (action === 'save') {
+			return saveImage(root, value);
+		}
+		try {
+			return await readImage(root, value);
+		} catch (error) {
+			if (error.code !== 'ENOENT' || !this.htoolsSync.isEnabled()) {
+				throw error;
+			}
+			const { data } = await this.htoolsSync.pullImage(value);
+			await saveImage(root, data, value);
+			return data;
+		}
+	}
+
+	private readonly syncedImages = new Set<string>();
+
+	private async pushImages(content: string): Promise<void> {
+		const root = this.folder;
+		if (!root) {
+			return;
+		}
+		for (const url of imageReferences(content)) {
+			if (this.syncedImages.has(url)) {
+				continue;
+			}
+			try {
+				const data = await readImage(root, url);
+				const result = await this.htoolsSync.pushImage(data);
+				if (result.url === url) {
+					this.syncedImages.add(url);
+				}
+			} catch (error) {
+				if (error.code !== 'ENOENT') {
+					this.warnSyncFailure(error);
+				}
+			}
+		}
+	}
+
 	private async pushNoteQuietly(id: string, content: string, meta?: NotesMeta): Promise<void> {
 		this.ignoredReloadRev.delete(id);
 		if (!this.htoolsSync.isEnabled()) {
@@ -1192,6 +1246,8 @@ export class Notes implements vscode.WebviewViewProvider, vscode.Disposable {
 		}
 		const task = (async () => {
 			try {
+				await this.pendingPushes.get(id);
+				await this.pushImages(content);
 				await this.htoolsSync.pushNote(id, content, meta);
 			} catch (error) {
 				this.warnSyncFailure(error);
@@ -1223,6 +1279,8 @@ export class Notes implements vscode.WebviewViewProvider, vscode.Disposable {
 			return;
 		}
 		try {
+			await this.pendingPushes.get(oldId);
+			await this.pushImages(content ?? '');
 			await this.htoolsSync.renameNote(oldId, newId, content, meta);
 		} catch (error) {
 			this.warnSyncFailure(error);
@@ -1234,6 +1292,7 @@ export class Notes implements vscode.WebviewViewProvider, vscode.Disposable {
 			return;
 		}
 		try {
+			await Promise.all(ids.map(id => this.pendingPushes.get(id)));
 			await this.htoolsSync.deleteNotes(ids);
 		} catch (error) {
 			this.warnSyncFailure(error);

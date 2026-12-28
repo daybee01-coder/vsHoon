@@ -25,6 +25,7 @@ export function activate(context: vscode.ExtensionContext): void {
 			await notes.syncFilenameFromHeading(uri, text);
 		},
 		saveWithoutHeadingSync: document => notes.saveWithoutHeadingSync(document),
+		image: (uri, action, value) => notes.image(uri, action, value),
 		checkExternalChange: uri => notes.checkExternalChangeForUri(uri)
 	});
 	context.subscriptions.push(

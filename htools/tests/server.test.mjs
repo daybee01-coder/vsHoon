@@ -331,6 +331,17 @@ test('Htools HTTP server end-to-end: auth, encrypted VSsh/DBConn CRUD, VSMM sync
 			'Content-Type': 'application/json',
 			'X-Htools-Token': setupData.syncToken
 		};
+		const imageApi = base + '/api/vsmm/image';
+		const upload = data => fetch(imageApi, { method: 'PUT', headers: syncHeaders, body: JSON.stringify({ data }) });
+		const data = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+		const { url } = await (await upload(data)).json();
+		assert.match(url, /^\.vsmm-assets\/[a-f0-9]{64}\.png$/);
+		assert.deepEqual(await (await upload(data)).json(), { url });
+		const download = path => fetch(imageApi + '?url=' + encodeURIComponent(path), { headers: syncHeaders });
+		assert.deepEqual(await (await download(url)).json(), { data });
+		assert.equal((await download('../.vsmm-meta.json')).status, 400);
+		assert.equal((await upload('PHN2Zz4=')).status, 400);
+
 		const pushRes = await fetch(`${base}/api/vsmm/note`, {
 			method: 'PUT',
 			headers: syncHeaders,

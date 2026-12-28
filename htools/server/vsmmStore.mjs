@@ -178,7 +178,9 @@ function inlinePlainText(content) {
 	let out = '';
 	for (const item of content) {
 		if (!item || typeof item !== 'object') continue;
-		if (item.type === 'text' && typeof item.text === 'string') {
+		if (item.type === 'inlineImage') {
+			out += item.props?.caption || item.props?.name || '';
+		} else if (item.type === 'text' && typeof item.text === 'string') {
 			out += item.text;
 		} else if (item.type === 'link') {
 			out += inlinePlainText(item.content);
@@ -197,7 +199,12 @@ function inlineToMarkdown(content) {
 	let out = '';
 	for (const item of content) {
 		if (!item || typeof item !== 'object') continue;
-		if (item.type === 'link') {
+		if (item.type === 'inlineImage') {
+			const { caption, name, url } = item.props || {};
+			const alt = String(caption || name || '').replace(/[\[\]\\]/g, '\\$&').replace(/[\r\n]+/g, ' ');
+			out += typeof url === 'string' && /^(?:\.vsmm-assets\/[a-f0-9]{64}\.(?:png|jpeg|gif|webp)|https:\/\/[^\s<>\\]+)$/.test(url)
+				? `![${alt}](${url.replaceAll('(', '%28').replaceAll(')', '%29')})` : alt;
+		} else if (item.type === 'link') {
 			const label = inlineToMarkdown(item.content) || item.href || '';
 			out += `[${label}](${item.href || ''})`;
 		} else if (item.type === 'text' && typeof item.text === 'string') {

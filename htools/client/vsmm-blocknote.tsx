@@ -1,8 +1,10 @@
-import type { PartialBlock } from '@blocknote/core';
+import { imageOptions } from '../../extensions/vshoon-vsmm/webview/images';
+import { imageInsertion, imageMenuItems } from '../../extensions/vshoon-vsmm/webview/insertImage';
+import { useImageSizing, ImageToolbar, type PartialBlock } from '../../extensions/vshoon-vsmm/webview/inlineImage';
 import { ko } from '@blocknote/core/locales';
 import { BlockNoteView } from '@blocknote/mantine';
 import {
-	getDefaultReactSlashMenuItems,
+	FormattingToolbarController,
 	SuggestionMenuController,
 	useCreateBlockNote,
 	type DefaultReactSuggestionItem
@@ -10,6 +12,11 @@ import {
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import '@blocknote/mantine/style.css';
+
+const imageLabels = {
+	size: '이미지 크기', width: '너비 (px)', height: '높이 (px)', original: '원본 크기', ratio: '원본 비율 유지', apply: '적용', cancel: '취소',
+	inline: '글자처럼 취급', block: '독립 블록', insert: '인라인 이미지', smaller: '이미지 축소', larger: '이미지 확대'
+};
 
 interface NotePayload {
 	id: string;
@@ -19,6 +26,9 @@ interface NotePayload {
 }
 
 interface MountCallbacks {
+	saveImage: (data: string) => Promise<string>;
+	readImage: (url: string) => Promise<string>;
+	imageError: () => void;
 	onChange?: (serialized: string) => void;
 	onSave?: () => void;
 	onPickNoteLink?: () => void;
@@ -140,7 +150,7 @@ const interactiveSelector = [
 
 const VsmmBlockNoteComponent = forwardRef<EditorHandle, { callbacks: MountCallbacks; initialLight: boolean }>(
 	function VsmmBlockNoteComponent({ callbacks, initialLight }, ref) {
-		const editor = useCreateBlockNote({ dictionary: ko });
+		const { schema, dialog, showSize } = useImageSizing(imageLabels);
 		const [isLight, setIsLight] = useState(initialLight);
 		const containerRef = useRef<HTMLDivElement | null>(null);
 		const metaRef = useRef<{
@@ -157,6 +167,13 @@ const VsmmBlockNoteComponent = forwardRef<EditorHandle, { callbacks: MountCallba
 			loading: false,
 			serialized: '',
 			crlf: false
+		});
+
+		const editor = useCreateBlockNote({
+			schema,
+			dictionary: ko,
+			...imageOptions(callbacks.saveImage, callbacks.readImage, callbacks.imageError),
+			...imageInsertion(() => !metaRef.current.legacyMarkdown, callbacks.imageError)
 		});
 
 		function serializeCurrent(): string {
@@ -228,7 +245,7 @@ const VsmmBlockNoteComponent = forwardRef<EditorHandle, { callbacks: MountCallba
 				icon: <LinkIcon />,
 				onItemClick: () => callbacks.onPickNoteLink?.()
 			};
-			const defaults = getDefaultReactSlashMenuItems(editor);
+			const defaults = imageMenuItems(editor, !metaRef.current.legacyMarkdown, '이미지 블록', callbacks.imageError);
 			return filterMenuItems([noteLinkItem, ...defaults], query);
 		}
 
@@ -349,8 +366,10 @@ const VsmmBlockNoteComponent = forwardRef<EditorHandle, { callbacks: MountCallba
 					editor={editor}
 					theme={isLight ? 'light' : 'dark'}
 					onChange={handleChange}
-					slashMenu={false}
+					formattingToolbar={false} slashMenu={false}
 				>
+					{dialog}
+					<FormattingToolbarController formattingToolbar={() => <ImageToolbar editor={editor} showSize={showSize} labels={metaRef.current.legacyMarkdown ? undefined : imageLabels} />} />
 					<SuggestionMenuController triggerCharacter="/" getItems={getSlashMenuItems} />
 				</BlockNoteView>
 			</div>
@@ -358,7 +377,7 @@ const VsmmBlockNoteComponent = forwardRef<EditorHandle, { callbacks: MountCallba
 	}
 );
 
-export function mount(container: HTMLElement, callbacks: MountCallbacks = {}, initialLight = true) {
+export function mount(container: HTMLElement, callbacks: MountCallbacks, initialLight = true) {
 	const refObj: { current: EditorHandle | null } = { current: null };
 	const root: Root = createRoot(container);
 	root.render(

@@ -277,6 +277,18 @@ async function api(path, options = {}) {
 	return data;
 }
 
+const vsmmImages = {
+	async saveImage(data) {
+		return (await api('/api/vsmm/image', { method: 'PUT', body: { data } })).url;
+	},
+	async readImage(url) {
+		return (await api('/api/vsmm/image?url=' + encodeURIComponent(url))).data;
+	},
+	imageError() {
+		toast('이미지를 첨부하지 못했습니다. 50 MiB 이하의 PNG, JPEG, GIF, WebP 파일을 사용하세요.');
+	}
+};
+
 function toast(message) {
 	const el = qs('#toast');
 	el.textContent = message;
@@ -1681,6 +1693,7 @@ function createVsmmTabEditor(note) {
 				}
 				toast('연결된 메모를 찾을 수 없습니다.');
 			},
+			...vsmmImages,
 			onOpenExternal(url) {
 				window.open(url, '_blank', 'noopener,noreferrer');
 			},
@@ -2871,6 +2884,7 @@ async function openVsmmFloatingWindow(noteId, opts = {}) {
 				}
 				toast('연결된 메모를 찾을 수 없습니다.');
 			},
+			...vsmmImages,
 			onOpenExternal(url) {
 				window.open(url, '_blank', 'noopener,noreferrer');
 			},

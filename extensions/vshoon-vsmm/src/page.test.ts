@@ -274,3 +274,27 @@ test('Unique filename prefixes are built, extracted, and stripped cleanly withou
 		['회의록', '회의록', '회의록', '회의록', '회의록', '20261207__회의록', 'vsmm_a1b2c3d4__']
 	);
 });
+
+test('inline images preserve their position, captions and sizes across VSMM saves', () => {
+	const image = { type: 'inlineImage', props: { url: '.vsmm-assets/' + 'a'.repeat(64) + '.png', caption: '예시', previewWidth: 96 } };
+	const blocks = [{ type: 'paragraph', content: [
+		{ type: 'text', text: '앞', styles: { bold: true } }, image, image, { type: 'text', text: '뒤', styles: {} }
+	] }];
+	const saved = readBlocks(writeBlocks(blocks));
+	assert.deepEqual(saved, blocks);
+	assert.equal(blocksToPlainText(saved), '앞예시예시뒤');
+});
+
+test('inline images in the first heading survive title synchronization', () => {
+	const image = { type: 'inlineImage', props: { name: 'capture.png', previewWidth: 400 } };
+	const source = writeBlocks([{ type: 'heading', content: [
+		{ type: 'text', text: '제', styles: {} }, image, { type: 'text', text: '목', styles: {} }
+	] }]);
+	assert.equal(extractHeadingTitle(source, false), '제목');
+	assert.equal(replaceHeadingTitle(source, '제목', false), undefined);
+	const renamed = replaceHeadingTitle(source, '새 제목', false);
+	assert.ok(renamed);
+	assert.deepEqual(readBlocks(renamed), [{
+		type: 'heading', content: [{ type: 'text', text: '새 제목', styles: {} }, image]
+	}]);
+});

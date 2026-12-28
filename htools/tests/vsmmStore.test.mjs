@@ -79,3 +79,14 @@ test('VsmmStore persists notes in blob directory with vs Hoon VSMM format, hiera
 		rmSync(dir, { recursive: true, force: true });
 	}
 });
+
+test('VSMM inline images keep their place in Markdown and plain text', () => {
+	const url = '.vsmm-assets/' + 'b'.repeat(64) + '.png';
+	const blocks = [{ type: 'paragraph', content: [
+		{ type: 'text', text: '앞' },
+		{ type: 'inlineImage', props: { url, name: 'img.png', caption: '사진', previewWidth: 96 } },
+		{ type: 'text', text: '뒤' }
+	] }];
+	assert.equal(blocksToMarkdown(blocks).trim(), '앞![사진](' + url + ')뒤');
+	assert.equal(blocksToPlainText(blocks), '앞사진뒤');
+});

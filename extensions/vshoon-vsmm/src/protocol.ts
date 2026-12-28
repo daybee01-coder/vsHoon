@@ -74,6 +74,7 @@ export interface Snapshot {
 }
 
 export type EditorRequest =
+	| { type: 'image'; request: number; action: 'read' | 'save'; value: string }
 	| { type: 'ready' }
 	| { type: 'edit'; text: string; version: number }
 	| { type: 'save' }
@@ -87,6 +88,7 @@ export type EditorRequest =
 	| { type: 'exported'; request: number; markdown?: string; title?: string; html?: string };
 
 export type EditorResponse =
+	| { type: 'image'; request: number; value?: string }
 	| Snapshot
 	| { type: 'forceReload'; document: Snapshot }
 	| { type: 'rejected'; document: Snapshot; message: string }

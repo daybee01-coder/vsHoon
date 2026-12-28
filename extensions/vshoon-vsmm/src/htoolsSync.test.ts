@@ -39,6 +39,7 @@ test('shouldPromptExternalReload ignores CRLF/BOM differences, unchanged baselin
 test('VsmmHtoolsSyncClient pushes, renames, pulls, and deletes notes with X-Htools-Token header', async () => {
 	const received: Array<{ method: string; url: string; token: string | undefined; body: unknown }> = [];
 	const notes = new Map<string, string>();
+	const assets = new Map<string, string>();
 	const server = createServer(async (req, res) => {
 		const chunks: Buffer[] = [];
 		for await (const chunk of req) {
@@ -54,6 +55,16 @@ test('VsmmHtoolsSyncClient pushes, renames, pulls, and deletes notes with X-Htoo
 
 		const url = new URL(req.url ?? '/', 'http://127.0.0.1');
 		res.setHeader('Content-Type', 'application/json');
+		if (url.pathname === '/api/vsmm/image' && req.method === 'PUT') {
+			const path = '.vsmm-assets/test.png';
+			assets.set(path, body.data);
+			res.end(JSON.stringify({ url: path }));
+			return;
+		}
+		if (url.pathname === '/api/vsmm/image' && req.method === 'GET') {
+			res.end(JSON.stringify({ data: assets.get(url.searchParams.get('url') ?? '') }));
+			return;
+		}
 		if (req.method === 'PUT' && url.pathname === '/api/vsmm/note') {
 			notes.set(body.id, body.content);
 			res.end(JSON.stringify({ id: body.id, rev: contentRevisionHash(body.content), mtimeMs: 1234 }));
@@ -105,6 +116,9 @@ test('VsmmHtoolsSyncClient pushes, renames, pulls, and deletes notes with X-Htoo
 			serverUrl: `http://127.0.0.1:${addr.port}`,
 			apiToken: 'secret-sync-token'
 		}));
+
+		const image = await client.pushImage('AQID');
+		assert.deepEqual(await client.pullImage(image.url), { data: 'AQID' });
 
 		const pushed = await client.pushNote('memo.txt', 'hello server');
 		assert.equal(pushed.id, 'memo.txt');

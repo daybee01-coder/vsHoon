@@ -3,17 +3,24 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import type { PartialBlock } from '@blocknote/core';
+import { useImageSizing, ImageToolbar, type PartialBlock } from './inlineImage';
 import { en, ko } from '@blocknote/core/locales';
 import { BlockNoteView } from '@blocknote/mantine';
-import { getDefaultReactSlashMenuItems, SuggestionMenuController, useCreateBlockNote, type DefaultReactSuggestionItem } from '@blocknote/react';
+import { FormattingToolbarController, SuggestionMenuController, useCreateBlockNote, type DefaultReactSuggestionItem } from '@blocknote/react';
 import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { blocksToPlainText, equivalentMarkdown, extractHeadingTitle, parseNoteLink, readBlocks, writeBlocks } from '../src/page';
 import type { EditorRequest, EditorResponse, ExportFormat, Snapshot } from '../src/protocol';
 import { app, channel, labels } from './api';
+import { imageOptions } from './images';
+import { imageInsertion, imageMenuItems } from './insertImage';
 import '@blocknote/mantine/style.css';
 import './editor.css';
+
+const imageLabels = {
+	size: labels.size, width: labels.width, height: labels.height, original: labels.original, ratio: labels.ratio, apply: labels.apply, cancel: labels.cancel,
+	inline: labels.inline, block: labels.block, insert: labels.insert, smaller: labels.smaller, larger: labels.larger
+};
 
 const vscode = channel<EditorRequest>();
 const legacy = labels.format === 'markdown';
@@ -114,8 +121,36 @@ function measureParagraphPitch(): number {
 	return Number.isFinite(computedLine) && computedLine > 12 ? computedLine + 6 : 30;
 }
 
+let nextImageRequest = 0;
+const pendingImages = new Map<number, (value?: string) => void>();
+
+function requestImage(action: 'save' | 'read', value: string): Promise<string> {
+	const request = ++nextImageRequest;
+	return new Promise((resolve, reject) => {
+		const timer = window.setTimeout(() => pendingImages.get(request)?.(), 150000);
+		pendingImages.set(request, result => {
+			window.clearTimeout(timer);
+			pendingImages.delete(request);
+			if (result) {
+				resolve(result);
+			} else {
+				reject(new Error(labels.imageError));
+			}
+		});
+		vscode.postMessage({ type: 'image', request, action, value });
+	});
+}
+
 function Editor() {
-	const editor = useCreateBlockNote({ dictionary });
+	const [imageError, setImageError] = useState(false);
+	const { schema, dialog, showSize } = useImageSizing(imageLabels);
+	const reportImageError = () => setImageError(true);
+	const editor = useCreateBlockNote({
+		schema,
+		dictionary,
+		...imageOptions(data => requestImage('save', data), url => requestImage('read', url), reportImageError),
+		...imageInsertion(() => !legacy, reportImageError)
+	});
 	const [dark, setDark] = useState(isDark);
 	const [notice, setNotice] = useState<Notice | undefined>({ kind: 'loading', text: labels.loading });
 	const state = useRef<SyncState>({ headingLevel: 1, save: false, syncHeading: false, blocked: true, loading: false }).current;
@@ -311,7 +346,7 @@ function Editor() {
 				vscode.postMessage({ type: 'pickNoteLink' });
 			}
 		};
-		const defaults = getDefaultReactSlashMenuItems(editor);
+		const defaults = imageMenuItems(editor, !legacy, labels.imageBlock, reportImageError);
 		return filterMenuItems([noteLinkItem, ...defaults], query);
 	}
 
@@ -324,6 +359,9 @@ function Editor() {
 			}
 			const message = event.data;
 			switch (message.type) {
+				case 'image':
+					pendingImages.get(message.request)?.(message.value);
+					break;
 				case 'document':
 					receive(message);
 					break;
@@ -542,7 +580,10 @@ function Editor() {
 				<button onClick={() => state.snapshot && load(state.snapshot)}>{labels.reload}</button>
 			</>}
 		</div>}
-		<BlockNoteView editor={editor} theme={dark ? 'dark' : 'light'} editable={!notice} onChange={changed} slashMenu={false}>
+		{imageError && <div role="alert"><button onClick={() => setImageError(false)}>{labels.imageError} ×</button></div>}
+		<BlockNoteView editor={editor} theme={dark ? 'dark' : 'light'} editable={!notice} onChange={changed} formattingToolbar={false} slashMenu={false}>
+			{dialog}
+			<FormattingToolbarController formattingToolbar={() => <ImageToolbar editor={editor} showSize={showSize} labels={legacy ? undefined : imageLabels} />} />
 			<SuggestionMenuController triggerCharacter={'/'} getItems={getSlashMenuItems} />
 		</BlockNoteView>
 	</>;

@@ -116,14 +116,14 @@ export class VsmmHtoolsSyncClient {
 		return headers;
 	}
 
-	private async request<T>(method: string, path: string, body?: unknown): Promise<T> {
+	private async request<T>(method: string, path: string, body?: unknown, timeoutMs = this.timeoutMs): Promise<T> {
 		const settings = this.getSettings();
 		if (!settings.enabled) {
 			throw new Error('Htools sync is disabled.');
 		}
 		const baseUrl = normalizeHtoolsSyncUrl(settings.serverUrl);
 		const controller = new AbortController();
-		const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+		const timer = setTimeout(() => controller.abort(), timeoutMs);
 		try {
 			const res = await fetch(`${baseUrl}${path}`, {
 				method,
@@ -150,6 +150,14 @@ export class VsmmHtoolsSyncClient {
 		} finally {
 			clearTimeout(timer);
 		}
+	}
+
+	async pushImage(data: string): Promise<{ url: string }> {
+		return this.request('PUT', '/api/vsmm/image', { data }, 120000);
+	}
+
+	async pullImage(url: string): Promise<{ data: string }> {
+		return this.request('GET', '/api/vsmm/image?url=' + encodeURIComponent(url), undefined, 120000);
 	}
 
 	async pushNote(id: string, content: string, meta?: NotesMeta): Promise<{ id: string; rev: string; mtimeMs: number }> {

@@ -181,7 +181,7 @@ interface HeadingBlockLike {
 	content?: unknown;
 }
 
-function inlinePlainText(content: unknown): string {
+function inlinePlainText(content: unknown, includeImageLabels = true): string {
 	if (typeof content === 'string') {
 		return content;
 	}
@@ -193,15 +193,19 @@ function inlinePlainText(content: unknown): string {
 		if (!item || typeof item !== 'object') {
 			continue;
 		}
-		const record = item as { type?: unknown; text?: unknown; content?: unknown };
-		if (record.type === 'text' && typeof record.text === 'string') {
+		const record = item as { type?: unknown; text?: unknown; content?: unknown; props?: { caption?: string; name?: string } };
+		if (record.type === 'inlineImage') {
+			if (includeImageLabels) {
+				result += record.props?.caption || record.props?.name || '';
+			}
+		} else if (record.type === 'text' && typeof record.text === 'string') {
 			result += record.text;
 		} else if (record.type === 'link') {
-			result += inlinePlainText(record.content);
+			result += inlinePlainText(record.content, includeImageLabels);
 		} else if (typeof record.text === 'string') {
 			result += record.text;
 		} else if (record.content !== undefined) {
-			result += inlinePlainText(record.content);
+			result += inlinePlainText(record.content, includeImageLabels);
 		}
 	}
 	return result;
@@ -548,7 +552,7 @@ export function extractHeadingTitle(text: string, legacy: boolean): string | und
 		if (!isLeadingHeadingBlock(first)) {
 			return undefined;
 		}
-		const heading = inlinePlainText(first.content).trim();
+		const heading = inlinePlainText(first.content, false).trim();
 		return heading || undefined;
 	} catch {
 		return undefined;
@@ -635,11 +639,12 @@ export function replaceHeadingTitle(text: string, title: string, legacy: boolean
 		if (!isLeadingHeadingBlock(first)) {
 			return ensureHeadingTitle(text, title, false);
 		}
-		if (inlinePlainText(first.content).trim() === title) {
+		if (inlinePlainText(first.content, false).trim() === title) {
 			return undefined;
 		}
+		const images = Array.isArray(first.content) ? first.content.filter(item => item?.type === 'inlineImage') : [];
 		const updated = blocks.map((block, index) => index === 0
-			? { ...block, content: [{ type: 'text', text: title, styles: {} }] }
+			? { ...block, content: [{ type: 'text', text: title, styles: {} }, ...images] }
 			: block
 		);
 		const serialized = writeBlocks(updated);

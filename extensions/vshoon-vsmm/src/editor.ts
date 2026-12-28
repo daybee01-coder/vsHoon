@@ -13,6 +13,7 @@ import { configureWebview } from './webview';
 export const editorId = 'vshoon.vsmm.blockNote';
 
 export interface EditorLinkHost {
+	readonly image: (uri: vscode.Uri, action: 'read' | 'save', value: string) => Promise<string>;
 	readonly pickNoteLink: (excludeUri: vscode.Uri) => Promise<NoteLinkTarget | undefined>;
 	readonly openNoteLink: (uid: string) => Promise<void>;
 	readonly renameNote: (uri: vscode.Uri) => Promise<void>;
@@ -132,6 +133,20 @@ class EditorSession implements vscode.Disposable {
 		configureWebview(panel.webview, extensionUri, 'editor', {
 			format: this.legacy ? 'markdown' : 'blocks',
 			name: noteName(basename(document.uri.fsPath)),
+			size: vscode.l10n.t("Image Size"),
+			width: vscode.l10n.t("Width (px)"),
+			height: vscode.l10n.t("Height (px)"),
+			original: vscode.l10n.t("Original Size"),
+			ratio: vscode.l10n.t("Keep aspect ratio"),
+			apply: vscode.l10n.t("Apply"),
+			cancel: vscode.l10n.t("Cancel"),
+			inline: vscode.l10n.t("Treat as Character"),
+			block: vscode.l10n.t("Separate Block"),
+			insert: vscode.l10n.t("Inline Image"),
+			imageBlock: vscode.l10n.t("Image Block"),
+			smaller: vscode.l10n.t("Shrink Image"),
+			larger: vscode.l10n.t("Enlarge Image"),
+			imageError: vscode.l10n.t("Could not attach image. Use PNG, JPEG, GIF or WebP up to 50 MiB in the notes folder."),
 			loading: vscode.l10n.t("Loading Note…"),
 			invalid: vscode.l10n.t("This note could not be loaded. Open the source to inspect the file."),
 			legacy: vscode.l10n.t("This Markdown note contains formatting that needs the source editor."),
@@ -227,6 +242,16 @@ class EditorSession implements vscode.Disposable {
 
 	private async receive(message: EditorRequest): Promise<void> {
 		switch (message.type) {
+			case 'image':
+				if (Number.isSafeInteger(message.request) && typeof message.value === 'string' && (message.action === 'save' || message.action === 'read')) {
+					try {
+						const value = await this.linkHost.image(this.document.uri, message.action, message.value);
+						this.send({ type: 'image', request: message.request, value });
+					} catch {
+						this.send({ type: 'image', request: message.request });
+					}
+				}
+				break;
 			case 'ready':
 				this.ready = true;
 				await this.ensureInitialHeading();
