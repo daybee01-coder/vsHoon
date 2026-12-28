@@ -5,7 +5,7 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildHtoolsEmbedUrl, DEFAULT_HTOOLS_URL, extractHtoolsOrigin, normalizeHtoolsServerUrl } from './url';
+import { buildHtoolsEmbedUrl, DEFAULT_HTOOLS_URL, extractHtoolsOrigin, findHtoolsServer, normalizeHtoolsServerUrl } from './url';
 
 test('normalizeHtoolsServerUrl validates http/https URLs and strips trailing slashes', () => {
 	assert.equal(normalizeHtoolsServerUrl('http://127.0.0.1:3080/'), 'http://127.0.0.1:3080');
@@ -20,4 +20,27 @@ test('buildHtoolsEmbedUrl appends embed and optional theme parameters', () => {
 	assert.equal(buildHtoolsEmbedUrl('https://tools.example.com/app/', 'light'), 'https://tools.example.com/app/?embed=vshoon&theme=light');
 	assert.equal(buildHtoolsEmbedUrl('http://localhost:3080', undefined), 'http://localhost:3080/?embed=vshoon');
 	assert.equal(extractHtoolsOrigin('https://tools.example.com:8443/sub'), 'https://tools.example.com:8443');
+});
+
+test('only the default local setup falls back to a verified Docker server', async () => {
+	const dockerUrl = 'http://127.0.0.1:3030';
+	const checked: { url: string; verifyHtools: boolean }[] = [];
+	const probe = async (url: string, verifyHtools: boolean) => {
+		checked.push({ url, verifyHtools });
+		return url === dockerUrl && verifyHtools;
+	};
+	assert.equal(await findHtoolsServer(DEFAULT_HTOOLS_URL, true, probe), dockerUrl);
+	assert.deepEqual(checked, [
+		{ url: DEFAULT_HTOOLS_URL, verifyHtools: false },
+		{ url: dockerUrl, verifyHtools: true }
+	]);
+	checked.length = 0;
+	assert.equal(await findHtoolsServer(DEFAULT_HTOOLS_URL, false, probe), undefined);
+	assert.deepEqual(checked, [{ url: DEFAULT_HTOOLS_URL, verifyHtools: false }]);
+});
+
+test('opens configured HTTPS servers without probing an authenticated health endpoint', async () => {
+	const url = 'https://tools.example.com/htools';
+	const result = await findHtoolsServer(url, false, async () => assert.fail('HTTPS must open directly'));
+	assert.equal(result, url);
 });

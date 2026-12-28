@@ -6,14 +6,17 @@
 import { randomBytes } from 'node:crypto';
 import * as vscode from 'vscode';
 import { LocalWslBridgeServer } from './localWslBridge';
-import { buildHtoolsEmbedUrl, DEFAULT_HTOOLS_URL, extractHtoolsOrigin, normalizeHtoolsServerUrl } from './url';
+import { buildHtoolsEmbedUrl, DEFAULT_HTOOLS_URL, extractHtoolsOrigin, findHtoolsServer, normalizeHtoolsServerUrl } from './url';
 
 const APP_VIEW_TYPE = 'vshoon.htools.app';
 const LAUNCHER_VIEW_ID = 'vshoon.htools.launcher';
 
-function getServerUrl(): string {
-	const raw = vscode.workspace.getConfiguration('vshoon.htools').get<string>('serverUrl', DEFAULT_HTOOLS_URL);
-	return normalizeHtoolsServerUrl(raw) ?? DEFAULT_HTOOLS_URL;
+function getServerConfiguration(): { url: string; useDefault: boolean } {
+	const config = vscode.workspace.getConfiguration('vshoon.htools');
+	const inspected = config.inspect<string>('serverUrl');
+	const url = normalizeHtoolsServerUrl(config.get<string>('serverUrl'));
+	const useDefault = !inspected || [inspected.globalValue, inspected.workspaceValue, inspected.workspaceFolderValue].every(value => value === undefined);
+	return { url: url ?? DEFAULT_HTOOLS_URL, useDefault };
 }
 
 function getEmbedTheme(): 'dark' | 'light' | undefined {
@@ -34,12 +37,16 @@ function escapeHtml(value: string): string {
 		.replace(/'/g, '&#39;');
 }
 
-async function checkServerReachable(baseUrl: string): Promise<boolean> {
+async function checkServerReachable(baseUrl: string, verifyHtools: boolean): Promise<boolean> {
 	const controller = new AbortController();
 	const timer = setTimeout(() => controller.abort(), 2500);
 	try {
-		const res = await fetch(`${baseUrl}/api/health`, { signal: controller.signal });
-		return res.ok;
+		const res = await fetch(`${baseUrl}/api/health`, { signal: controller.signal, redirect: verifyHtools ? 'error' : 'follow' });
+		if (!res.ok || !verifyHtools) {
+			return res.ok;
+		}
+		const body = await res.json() as { name?: string };
+		return body.name === 'Htools';
 	} catch {
 		return false;
 	} finally {
@@ -51,7 +58,10 @@ class HtoolsAppController implements vscode.Disposable {
 	private panel: vscode.WebviewPanel | undefined;
 	private readonly disposables: vscode.Disposable[] = [];
 	private readonly localBridge = new LocalWslBridgeServer();
+	private bridgeStartup: ReturnType<LocalWslBridgeServer['ensureStarted']> | undefined;
 	private opening = false;
+	private loadId = 0;
+	private connectedUrl: string | undefined;
 
 	constructor() {
 		this.disposables.push(
@@ -106,6 +116,16 @@ class HtoolsAppController implements vscode.Disposable {
 						await this.configureServerUrl();
 					} else if (msg.type === 'openExternal') {
 						await this.openInBrowser();
+					} else if (msg.type === 'requestBridge') {
+						const loadId = this.loadId;
+						this.bridgeStartup ??= this.localBridge.ensureStarted();
+						const info = await this.bridgeStartup.catch(() => {
+							this.bridgeStartup = undefined;
+							return undefined;
+						});
+						if (info && this.panel === panel && this.loadId === loadId) {
+							await panel.webview.postMessage({ type: 'bridgeReady', info });
+						}
 					}
 				});
 				panel.onDidDispose(() => {
@@ -137,12 +157,13 @@ class HtoolsAppController implements vscode.Disposable {
 	}
 
 	async openInBrowser(): Promise<void> {
-		const url = getServerUrl();
-		await vscode.env.openExternal(vscode.Uri.parse(url));
+		const { url, useDefault } = getServerConfiguration();
+		const destination = this.connectedUrl ?? await findHtoolsServer(url, useDefault, checkServerReachable) ?? url;
+		await vscode.env.openExternal(vscode.Uri.parse(destination));
 	}
 
 	async configureServerUrl(): Promise<void> {
-		const current = getServerUrl();
+		const current = this.connectedUrl ?? getServerConfiguration().url;
 		const input = await vscode.window.showInputBox({
 			title: vscode.l10n.t("Configure Server URL"),
 			prompt: vscode.l10n.t("Enter Htools server URL"),
@@ -153,17 +174,31 @@ class HtoolsAppController implements vscode.Disposable {
 		if (!normalized) {
 			return;
 		}
+		const configured = getServerConfiguration();
+		if (!configured.useDefault && normalized === configured.url) {
+			await this.refreshPanel();
+			return;
+		}
 		await vscode.workspace.getConfiguration('vshoon.htools').update('serverUrl', normalized, vscode.ConfigurationTarget.Global);
-		await this.refreshPanel();
 	}
 
 	private async renderPanel(panel: vscode.WebviewPanel): Promise<void> {
-		const serverUrl = getServerUrl();
+		const loadId = ++this.loadId;
+		this.connectedUrl = undefined;
+		const { url, useDefault } = getServerConfiguration();
+		this.renderConnectionStatus(panel, url, true);
+		const serverUrl = await findHtoolsServer(url, useDefault, checkServerReachable);
+		if (this.panel !== panel || this.loadId !== loadId) {
+			return;
+		}
+		if (!serverUrl) {
+			this.renderConnectionStatus(panel, url, false);
+			return;
+		}
+		this.connectedUrl = serverUrl;
 		const embedUrl = buildHtoolsEmbedUrl(serverUrl, getEmbedTheme());
 		const origin = extractHtoolsOrigin(serverUrl);
 		const nonce = randomBytes(16).toString('hex');
-		const reachable = await checkServerReachable(serverUrl);
-		const localBridgeInfo = await this.localBridge.ensureStarted().catch(() => undefined);
 		const termCfg = vscode.workspace.getConfiguration('terminal.integrated');
 		const editorCfg = vscode.workspace.getConfiguration('editor');
 		const vsshTermCfg = vscode.workspace.getConfiguration('vssh.terminal');
@@ -174,8 +209,13 @@ class HtoolsAppController implements vscode.Disposable {
 			minimumContrastRatio: Number(termCfg.get<number>('minimumContrastRatio') ?? 4.5)
 		};
 
-		if (reachable) {
-			panel.webview.html = `<!DOCTYPE html>
+		const loadingLabel = escapeHtml(vscode.l10n.t("Opening Htools…"));
+		const timeoutLabel = escapeHtml(new URL(serverUrl).protocol === 'https:'
+			? vscode.l10n.t("Htools did not finish loading. If sign-in is required, open it in your browser.")
+			: vscode.l10n.t("Htools did not finish loading. Try reconnecting or opening it in your browser."));
+		const reloadLabel = escapeHtml(vscode.l10n.t("Reload"));
+		const browserLabel = escapeHtml(vscode.l10n.t("Open in Browser"));
+		panel.webview.html = `<!DOCTYPE html>
 <html lang="ko">
 <head>
 	<meta charset="UTF-8">
@@ -191,15 +231,59 @@ class HtoolsAppController implements vscode.Disposable {
 			display: block;
 			background: var(--vscode-editor-background);
 		}
+		#status {
+			position: absolute;
+			inset: 0;
+			display: grid;
+			place-content: center;
+			gap: 12px;
+			padding: 24px;
+			background: var(--vscode-editor-background);
+			color: var(--vscode-editor-foreground);
+			font: 14px var(--vscode-font-family);
+			text-align: center;
+		}
+		#status.timed-out {
+			inset: auto 0 0;
+			border-top: 1px solid var(--vscode-panel-border);
+		}
+		[hidden] { display: none !important; }
+		button {
+			padding: 6px 12px;
+			border: 1px solid var(--vscode-button-border, transparent);
+			border-radius: 4px;
+			background: var(--vscode-button-secondaryBackground);
+			color: var(--vscode-button-secondaryForeground);
+			font: inherit;
+			cursor: pointer;
+		}
 	</style>
 </head>
 <body>
-	<iframe id="htools-frame" src="${escapeHtml(embedUrl)}" allow="clipboard-read; clipboard-write" title="Htools"></iframe>
+	<iframe id="htools-frame" data-src="${escapeHtml(embedUrl)}" allow="clipboard-read; clipboard-write" title="Htools"></iframe>
+	<div id="status">
+		<span role="status" id="loading">${loadingLabel}</span>
+		<span role="status" id="timeout" hidden>${timeoutLabel}</span>
+		<div id="actions" hidden>
+			<button type="button" id="reload">${reloadLabel}</button>
+			<button type="button" id="open-external">${browserLabel}</button>
+		</div>
+	</div>
 	<script nonce="${nonce}">
+		const vscode = acquireVsCodeApi();
 		const frame = document.getElementById('htools-frame');
 		const targetOrigin = ${JSON.stringify(origin)};
 		const terminalPrefs = ${JSON.stringify(terminalPrefs)};
-		const localBridge = ${JSON.stringify(localBridgeInfo ?? null)};
+		let localBridge;
+		let frameReady = false;
+		const timer = setTimeout(() => {
+			document.getElementById('status').classList.add('timed-out');
+			document.getElementById('loading').hidden = true;
+			document.getElementById('timeout').hidden = false;
+			document.getElementById('actions').hidden = false;
+		}, 12000);
+		document.getElementById('reload').onclick = () => vscode.postMessage({ type: 'reload' });
+		document.getElementById('open-external').onclick = () => vscode.postMessage({ type: 'openExternal' });
 		function collectThemeVars() {
 			const cs = getComputedStyle(document.documentElement);
 			const vars = {};
@@ -216,7 +300,7 @@ class HtoolsAppController implements vscode.Disposable {
 			return { type: 'vshoon-theme', isLight, vars, terminalPrefs };
 		}
 		function pushBridgeInfo() {
-			if (frame && frame.contentWindow && localBridge) {
+			if (frameReady && frame.contentWindow && localBridge) {
 				frame.contentWindow.postMessage({ type: 'vshoon-local-bridge', url: localBridge.url, token: localBridge.token }, targetOrigin);
 			}
 		}
@@ -225,24 +309,35 @@ class HtoolsAppController implements vscode.Disposable {
 				frame.contentWindow.postMessage(collectThemeVars(), targetOrigin);
 			}
 		}
-		frame.addEventListener('load', () => { pushTheme(); pushBridgeInfo(); });
+		frame.addEventListener('load', pushTheme);
 		window.addEventListener('message', event => {
-			if (event.origin === targetOrigin && event.data && event.data.type === 'htools-ready') {
+			if (event.source === frame.contentWindow && event.origin === targetOrigin && event.data?.type === 'htools-ready') {
+				frameReady = true;
+				clearTimeout(timer);
+				document.getElementById('status').hidden = true;
 				pushTheme();
+				pushBridgeInfo();
+			} else if (event.source !== frame.contentWindow && event.origin === window.origin && event.data?.type === 'bridgeReady') {
+				localBridge = event.data.info;
 				pushBridgeInfo();
 			}
 		});
+		frame.src = frame.dataset.src;
+		vscode.postMessage({ type: 'requestBridge' });
 		const observer = new MutationObserver(pushTheme);
 		observer.observe(document.documentElement, { attributes: true, attributeFilter: ['style', 'class'] });
 		observer.observe(document.body, { attributes: true, attributeFilter: ['class'] });
 	</script>
 </body>
 </html>`;
-			return;
-		}
+	}
 
-		const title = escapeHtml(vscode.l10n.t("Cannot connect to Htools server ({0}).", serverUrl));
-		const hint = escapeHtml(vscode.l10n.t("Start the Htools Node.js server on port 3080 or update the server URL in settings."));
+	private renderConnectionStatus(panel: vscode.WebviewPanel, serverUrl: string, checking: boolean): void {
+		const nonce = randomBytes(16).toString('hex');
+		const title = escapeHtml(checking
+			? vscode.l10n.t("Opening Htools…")
+			: vscode.l10n.t("Cannot connect to Htools server ({0}).", serverUrl));
+		const hint = escapeHtml(vscode.l10n.t("Check the Htools server URL. The local Node.js server uses port 3080 and Docker Compose uses port 3030."));
 		const reloadLabel = escapeHtml(vscode.l10n.t("Reload"));
 		const configLabel = escapeHtml(vscode.l10n.t("Configure Server URL"));
 		const browserLabel = escapeHtml(vscode.l10n.t("Open in Browser"));
@@ -293,19 +388,19 @@ class HtoolsAppController implements vscode.Disposable {
 </head>
 <body>
 	<div class="box">
-		<h2>${title}</h2>
-		<p>${hint}</p>
+		<h2 role="status">${title}</h2>
+		${checking ? '' : `<p>${hint}</p>
 		<div class="actions">
 			<button type="button" class="primary" id="btn-reload">${reloadLabel}</button>
 			<button type="button" id="btn-config">${configLabel}</button>
 			<button type="button" id="btn-browser">${browserLabel}</button>
-		</div>
+		</div>`}
 	</div>
 	<script nonce="${nonce}">
 		const vscode = acquireVsCodeApi();
-		document.getElementById('btn-reload').addEventListener('click', () => vscode.postMessage({ type: 'reload' }));
-		document.getElementById('btn-config').addEventListener('click', () => vscode.postMessage({ type: 'configure' }));
-		document.getElementById('btn-browser').addEventListener('click', () => vscode.postMessage({ type: 'openExternal' }));
+		document.getElementById('btn-reload')?.addEventListener('click', () => vscode.postMessage({ type: 'reload' }));
+		document.getElementById('btn-config')?.addEventListener('click', () => vscode.postMessage({ type: 'configure' }));
+		document.getElementById('btn-browser')?.addEventListener('click', () => vscode.postMessage({ type: 'openExternal' }));
 	</script>
 </body>
 </html>`;
