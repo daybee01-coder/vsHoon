@@ -95,6 +95,10 @@ test('Htools HTTP server end-to-end: auth, encrypted VSsh/DBConn CRUD, VSMM sync
 		const wsModRes = await fetch(`${base}/vsshWorkspace.js`);
 		assert.equal(wsModRes.status, 200);
 
+		const ghosttyRes = await fetch(`${base}/vendor/ghostty/ghostty-web.js?v=0.4.0`);
+		assert.equal(ghosttyRes.status, 200);
+		assert.match(ghosttyRes.headers.get('content-type'), /javascript/);
+
 		const xtermRes = await fetch(`${base}/vendor/xterm/xterm.js`);
 		assert.equal(xtermRes.status, 200);
 

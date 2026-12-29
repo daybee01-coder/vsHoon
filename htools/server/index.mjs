@@ -198,7 +198,8 @@ export function createHtoolsServer(options = {}) {
 	}
 
 	const publicDir = resolve(htoolsRoot, 'public');
-	const xtermAssets = new Map([
+	const terminalAssets = new Map([
+		['/vendor/ghostty/ghostty-web.js', resolve(htoolsRoot, 'node_modules/ghostty-web/dist/ghostty-web.js')],
 		['/vendor/xterm/xterm.js', resolve(htoolsRoot, 'node_modules/@xterm/xterm/lib/xterm.js')],
 		['/vendor/xterm/xterm.css', resolve(htoolsRoot, 'node_modules/@xterm/xterm/css/xterm.css')],
 		['/vendor/xterm/addon-fit.js', resolve(htoolsRoot, 'node_modules/@xterm/addon-fit/lib/addon-fit.js')]
@@ -762,9 +763,9 @@ export function createHtoolsServer(options = {}) {
 				return;
 			}
 
-			// ── Vendor assets (local xterm.js, no CDN needed) ─────────────
-			if (req.method === 'GET' && xtermAssets.has(pathname)) {
-				const assetPath = xtermAssets.get(pathname);
+			// ── Vendor assets (local terminal engines, no CDN needed) ─────────────
+			if (req.method === 'GET' && terminalAssets.has(pathname)) {
+				const assetPath = terminalAssets.get(pathname);
 				if (existsSync(assetPath)) {
 					serveStaticFile(res, assetPath, config, 'public, max-age=86400');
 					return;

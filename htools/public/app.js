@@ -27,6 +27,22 @@ import {
 	findTablesNeedingColumns,
 	getSqlSuggestions
 } from './sqlAutocomplete.js?v=27';
+import { createGhosttyImeAddon, createTerminalImeAddon } from './terminalIme.js?v=40';
+
+let ghostty;
+if (new URLSearchParams(location.search).get('terminal') !== 'xterm') {
+	try {
+		const engine = await import('/vendor/ghostty/ghostty-web.js?v=0.4.0');
+		await engine.init();
+		ghostty = engine;
+	} catch (error) {
+		console.warn('Ghostty Web initialization failed. Using xterm.js.', error);
+	}
+}
+
+function usesBracketedPaste(tab) {
+	return ghostty ? Boolean(tab.opened && tab.term?.hasBracketedPaste()) : Boolean(tab.term?.modes?.bracketedPasteMode);
+}
 
 const qs = (sel, root = document) => root.querySelector(sel);
 const qsa = (sel, root = document) => Array.from(root.querySelectorAll(sel));
@@ -624,7 +640,7 @@ function syncTerminalThemes() {
 			if (tab.container) tab.container.style.background = theme.background;
 			try {
 				tab.fitAddon?.fit();
-				tab.term.refresh(0, Math.max(0, tab.term.rows - 1));
+				tab.term.refresh?.(0, Math.max(0, tab.term.rows - 1));
 			} catch { /* ignore */ }
 		}
 	}
@@ -3559,7 +3575,7 @@ function fitActiveSshTerminal() {
 			if (tab?.kind === 'ssh' && tab.opened && tab.fitAddon && tab.container?.isConnected) {
 				try {
 					tab.fitAddon.fit();
-					tab.term?.refresh(0, Math.max(0, tab.term.rows - 1));
+					tab.term?.refresh?.(0, Math.max(0, tab.term.rows - 1));
 				} catch { /* ignore */ }
 			}
 		}
@@ -3792,10 +3808,11 @@ function getBroadcastTargetTabs(sourceTab) {
 		.filter(t => t && t.kind === 'ssh' && t.ws?.readyState === 1);
 }
 
-function sendInputToTerminalTab(sourceTab, data) {
+function sendInputToTerminalTab(sourceTab, data, broadcast = true) {
 	if (!sourceTab || !data) return;
-	const targets = getBroadcastTargetTabs(sourceTab);
+	const targets = broadcast ? getBroadcastTargetTabs(sourceTab) : [sourceTab];
 	for (const target of targets) {
+		if (target.ws?.readyState !== 1) continue;
 		try {
 			target.ws.send(JSON.stringify({ type: 'input', data }));
 		} catch { /* ignore */ }
@@ -3806,7 +3823,8 @@ function pasteTextIntoTerminalTab(sourceTab, text) {
 	if (!sourceTab || !text) return;
 	const targets = getBroadcastTargetTabs(sourceTab);
 	for (const target of targets) {
-		const payload = formatTerminalPastePayload(text, Boolean(target.term?.modes?.bracketedPasteMode));
+		const bracketedPasteMode = usesBracketedPaste(target);
+		const payload = formatTerminalPastePayload(text, bracketedPasteMode);
 		try {
 			target.ws.send(JSON.stringify({ type: 'input', data: payload }));
 		} catch { /* ignore */ }
@@ -3941,7 +3959,7 @@ async function pasteImageBlobIntoTerminalTab(sourceTab, blob, explicitName = '')
 				uploadedPathBySessionKey.set(sessionKey, remotePath);
 			}
 			lastUploadedPath = remotePath;
-			const payload = formatTerminalPastePayload(remotePath, Boolean(target.term?.modes?.bracketedPasteMode));
+			const payload = formatTerminalPastePayload(remotePath, usesBracketedPaste(target));
 			if (target.ws?.readyState === 1) {
 				target.ws.send(JSON.stringify({ type: 'input', data: payload }));
 			}
@@ -3979,7 +3997,7 @@ async function pasteDroppedFilesIntoTerminalTab(sourceTab, fileList) {
 		for (const target of targets) {
 			const joined = (pathsByTarget.get(target.tabId) || []).join(' ');
 			if (joined && target.ws?.readyState === 1) {
-				const payload = formatTerminalPastePayload(joined, Boolean(target.term?.modes?.bracketedPasteMode));
+				const payload = formatTerminalPastePayload(joined, usesBracketedPaste(target));
 				target.ws.send(JSON.stringify({ type: 'input', data: payload }));
 			}
 		}
@@ -4369,8 +4387,9 @@ function ensureTerminalInstanceForTab(tab) {
 
 	const theme = getTerminalTheme();
 	container.style.background = theme.background;
-	const TerminalCtor = window.Terminal;
-	const FitAddonCtor = window.FitAddon?.FitAddon;
+	container.dataset.terminal = ghostty ? 'ghostty' : 'xterm';
+	const TerminalCtor = ghostty?.Terminal ?? window.Terminal;
+	const FitAddonCtor = ghostty?.FitAddon ?? window.FitAddon?.FitAddon;
 	const term = new TerminalCtor({
 		cursorBlink: true,
 		cursorStyle: 'block',
@@ -4381,12 +4400,14 @@ function ensureTerminalInstanceForTab(tab) {
 		fontWeightBold: 'bold',
 		minimumContrastRatio: terminalPrefs.minimumContrastRatio,
 		scrollback: 50000,
+		vtExtensions: { kittyKeyboard: true },
 		theme
 	});
 	const fitAddon = FitAddonCtor ? new FitAddonCtor() : null;
 	if (fitAddon) term.loadAddon(fitAddon);
 	term.onData(data => {
-		sendInputToTerminalTab(tab, data);
+		// Reply to keyboard protocol queries only on the connection that sent them.
+		sendInputToTerminalTab(tab, data, !/^\x1b\[\?\d+u$/.test(data));
 	});
 	term.onResize(({ cols, rows }) => {
 		if (tab.ws?.readyState === 1) {
@@ -4402,9 +4423,21 @@ function ensureTerminalInstanceForTab(tab) {
 		const sel = term.getSelection();
 		if (sel) void copyTextToClipboard(sel);
 	});
+	const sendNewline = () => {
+		// Use bracketed paste where supported. Otherwise encode Shift+Enter as CSI u.
+		for (const target of getBroadcastTargetTabs(tab)) {
+			const data = usesBracketedPaste(target) ? formatTerminalPastePayload('\n', true) : '\x1b[13;2u';
+			sendInputToTerminalTab(target, data, false);
+		}
+	};
+	const ime = ghostty ? createGhosttyImeAddon(sendNewline) : createTerminalImeAddon(sendNewline);
 	// Ctrl+C copies when text is selected; Ctrl+V lets native paste fire (images + text even on HTTP); Ctrl+Shift+V reads clipboard API
-	term.attachCustomKeyEventHandler(e => {
-		if (e.type !== 'keydown') return true;
+	const allowTerminalKey = e => {
+		if (e.type !== 'keydown') return !ime.composing;
+		const enter = e.key === 'Enter' || e.code === 'Enter' || e.code === 'NumpadEnter' || e.keyCode === 13;
+		if (enter) {
+			return true;
+		}
 		const mod = e.ctrlKey || e.metaKey;
 		const key = e.key.toLowerCase();
 		if (mod && !e.shiftKey && !e.altKey && key === 'c' && term.hasSelection()) {
@@ -4437,8 +4470,19 @@ function ensureTerminalInstanceForTab(tab) {
 			});
 			return false;
 		}
-		return true;
-	});
+		// Let the browser finish the composition. A shortcut such as Win+Shift+S
+		// can otherwise make xterm send the text before the native compositionend.
+		return !ime.composing && !e.isComposing;
+	};
+	// Ghostty treats true as handled and prevents default, including native paste.
+	if (ghostty) {
+		container.addEventListener('keydown', event => {
+			if (!event.isComposing && !allowTerminalKey(event)) event.stopImmediatePropagation();
+		}, true);
+	} else {
+		term.attachCustomKeyEventHandler(allowTerminalKey);
+	}
+	tab.terminalImeAddon = ime;
 	container.addEventListener('paste', e => {
 		tab._lastPasteHandledAt = Date.now();
 		const dt = e.clipboardData;
@@ -4477,7 +4521,11 @@ function attachSshWebSocketEvents(tab, ws) {
 		let msg;
 		try { msg = JSON.parse(event.data); } catch { return; }
 		if (msg.type === 'output' && tab.term) {
-			tab.term.write(msg.data);
+			if (ghostty && !tab.opened) {
+				(tab.pendingOutput ??= []).push(msg.data);
+			} else {
+				tab.term.write(msg.data);
+			}
 		} else if (msg.type === 'status') {
 			tab.status = msg.message || msg.state;
 			tab.connected = msg.state === 'connected';
@@ -4628,7 +4676,10 @@ function mountActiveTabInPaneElement(pane, paneEl) {
 		syncSshTabStatusBar(tab);
 		if (!tab.opened) {
 			tab.term.open(tab.container);
+			tab.term.loadAddon(tab.terminalImeAddon);
 			tab.opened = true;
+			for (const chunk of tab.pendingOutput ?? []) tab.term.write(chunk);
+			tab.pendingOutput = undefined;
 		}
 		const theme = getTerminalTheme();
 		tab.term.options.theme = theme;
