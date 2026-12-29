@@ -1,0 +1,224 @@
+diff --git a/src/vs/workbench/browser/layout.ts b/src/vs/workbench/browser/layout.ts
+index 75f9238fd751..5334ccc9f76a 100644
+--- a/src/vs/workbench/browser/layout.ts
++++ b/src/vs/workbench/browser/layout.ts
+@@ -51,6 +51,8 @@ import { ITelemetryService } from '../../platform/telemetry/common/telemetry.js'
+ import { IAuxiliaryWindowService } from '../services/auxiliaryWindow/browser/auxiliaryWindowService.js';
+ import { CodeWindow, mainWindow } from '../../base/browser/window.js';
+ import { localize } from '../../nls.js';
++import { isHtoolsEditor } from '../../vshoon/common/editorTabFilter.js';
++import { HtoolsActivityBarReveal } from '../../vshoon/browser/htoolsActivityBar.js';
+ 
+ //#region Layout Implementation
+ 
+@@ -285,6 +287,7 @@ export abstract class Layout extends Disposable implements IWorkbenchLayoutServi
+ 	private titleBarPartView!: ISerializableView;
+ 	private bannerPartView!: ISerializableView;
+ 	private activityBarPartView!: ISerializableView;
++	private htoolsActivityBarReveal: HtoolsActivityBarReveal | undefined;
+ 	private sideBarPartView!: ISerializableView;
+ 	private panelPartView!: ISerializableView;
+ 	private auxiliaryBarPartView!: ISerializableView;
+@@ -409,7 +412,11 @@ export abstract class Layout extends Disposable implements IWorkbenchLayoutServi
+ 			}));
+ 
+ 			// Revalidate center layout when active editor changes: diff editor quits centered mode
+-			this._register(this.mainPartEditorService.onDidActiveEditorChange(() => this.centerMainEditorLayout(this.stateModel.getRuntimeValue(LayoutStateKeys.MAIN_EDITOR_CENTERED))));
++			this._register(this.mainPartEditorService.onDidActiveEditorChange(() => {
++				this.updateActivityBarVisibility();
++				this.centerMainEditorLayout(this.stateModel.getRuntimeValue(LayoutStateKeys.MAIN_EDITOR_CENTERED));
++			}));
++			this.updateActivityBarVisibility();
+ 		});
+ 
+ 		// Configuration changes
+@@ -681,6 +688,7 @@ export abstract class Layout extends Disposable implements IWorkbenchLayoutServi
+ 
+ 		// Move activity bar and side bars
+ 		this.adjustPartPositions(position, panelAlignment, panelPosition);
++		this.updateActivityBarVisibility();
+ 	}
+ 
+ 	private updateWindowBorder(skipLayout = false) {
+@@ -1381,7 +1389,8 @@ export abstract class Layout extends Disposable implements IWorkbenchLayoutServi
+ 			case Parts.STATUSBAR_PART:
+ 				return !this.stateModel.getRuntimeValue(LayoutStateKeys.STATUSBAR_HIDDEN);
+ 			case Parts.ACTIVITYBAR_PART:
+-				return !this.stateModel.getRuntimeValue(LayoutStateKeys.ACTIVITYBAR_HIDDEN);
++				return !this.stateModel.getRuntimeValue(LayoutStateKeys.ACTIVITYBAR_HIDDEN)
++					&& (!isHtoolsEditor(this.mainPartEditorService.activeEditor) || this.htoolsActivityBarReveal?.revealed === true);
+ 			case Parts.EDITOR_PART:
+ 				return !this.stateModel.getRuntimeValue(LayoutStateKeys.EDITOR_HIDDEN);
+ 			case Parts.BANNER_PART:
+@@ -1683,6 +1692,11 @@ export abstract class Layout extends Disposable implements IWorkbenchLayoutServi
+ 		this.mainContainer.setAttribute('role', 'application');
+ 		this.workbenchGrid = workbenchGrid;
+ 		this.workbenchGrid.edgeSnapping = this.state.runtime.mainWindowFullscreen;
++		this.htoolsActivityBarReveal = this._register(new HtoolsActivityBarReveal(
++			this.mainContainer,
++			assertReturnsDefined(activityBar.getContainer()),
++			() => this.updateActivityBarVisibility()
++		));
+ 
+ 		for (const part of [titleBar, editorPart, activityBar, panelPart, sideBar, statusBar, auxiliaryBarPart, bannerPart]) {
+ 			this._register(part.onDidVisibilityChange(visible => {
+@@ -1892,6 +1906,19 @@ export abstract class Layout extends Disposable implements IWorkbenchLayoutServi
+ 
+ 	private setActivityBarHidden(hidden: boolean): void {
+ 		this.stateModel.setRuntimeValue(LayoutStateKeys.ACTIVITYBAR_HIDDEN, hidden);
++		this.updateActivityBarVisibility();
++	}
++
++	private updateActivityBarVisibility(): void {
++		if (!this.workbenchGrid) {
++			return;
++		}
++		const htoolsActive = isHtoolsEditor(this.mainPartEditorService.activeEditor);
++		const htoolsEdgeEnabled = htoolsActive && !this.stateModel.getRuntimeValue(LayoutStateKeys.ACTIVITYBAR_HIDDEN);
++		const activityBarSide = this.getSideBarPosition() === Position.RIGHT ? 'right' : 'left';
++		this.htoolsActivityBarReveal?.setSide(htoolsEdgeEnabled ? activityBarSide : undefined);
++		this.mainContainer.classList.toggle('vshoon-htools-active', htoolsActive);
++		const hidden = !this.isVisible(Parts.ACTIVITYBAR_PART);
+ 		this.mainContainer.classList.toggle(LayoutClasses.ACTIVITYBAR_HIDDEN, hidden);
+ 		this.workbenchGrid.setViewVisible(this.activityBarPartView, !hidden);
+ 	}
+@@ -2593,7 +2620,7 @@ export abstract class Layout extends Disposable implements IWorkbenchLayoutServi
+ 	}
+ 
+ 	private arrangeMiddleSectionNodes(nodes: { editor: ISerializedNode; panel: ISerializedNode; activityBar: ISerializedNode; sideBar: ISerializedNode; auxiliaryBar: ISerializedNode }, availableWidth: number, availableHeight: number): ISerializedNode[] {
+-		const activityBarSize = this.stateModel.getRuntimeValue(LayoutStateKeys.ACTIVITYBAR_HIDDEN) ? 0 : nodes.activityBar.size;
++		const activityBarSize = this.isVisible(Parts.ACTIVITYBAR_PART) ? nodes.activityBar.size : 0;
+ 		const sideBarSize = this.stateModel.getRuntimeValue(LayoutStateKeys.SIDEBAR_HIDDEN) ? 0 : nodes.sideBar.size;
+ 		const auxiliaryBarSize = this.stateModel.getRuntimeValue(LayoutStateKeys.AUXILIARYBAR_HIDDEN) ? 0 : nodes.auxiliaryBar.size;
+ 		const panelSize = this.stateModel.getInitializationValue(LayoutStateKeys.PANEL_SIZE) ? 0 : nodes.panel.size;
+@@ -2698,7 +2725,7 @@ export abstract class Layout extends Disposable implements IWorkbenchLayoutServi
+ 			type: 'leaf',
+ 			data: { type: Parts.ACTIVITYBAR_PART },
+ 			size: activityBarWidth,
+-			visible: !this.stateModel.getRuntimeValue(LayoutStateKeys.ACTIVITYBAR_HIDDEN)
++			visible: this.isVisible(Parts.ACTIVITYBAR_PART)
+ 		};
+ 
+ 		const sideBarNode: ISerializedLeafNode = {
+diff --git a/src/vs/workbench/browser/parts/titlebar/media/titlebarpart.css b/src/vs/workbench/browser/parts/titlebar/media/titlebarpart.css
+index 16d2fa44996a..1e580a5bf4e9 100644
+--- a/src/vs/workbench/browser/parts/titlebar/media/titlebarpart.css
++++ b/src/vs/workbench/browser/parts/titlebar/media/titlebarpart.css
+@@ -247,6 +247,22 @@
+ }
+ 
+ /* Menubar */
++.monaco-workbench.vshoon-htools-active .part.titlebar:has(.menubar-menu-button.open) {
++	position: relative;
++	z-index: 2500;
++	overflow: visible;
++}
++
++.monaco-workbench.vshoon-htools-active .part.titlebar:has(.menubar-menu-button.open) > .titlebar-container,
++.monaco-workbench.vshoon-htools-active .part.titlebar .menubar:has(.menubar-menu-button.open) {
++	overflow: visible;
++}
++
++/* An inactive window dims the title bar, which would let the page show through the open menu. */
++.monaco-workbench.vshoon-htools-active .part.titlebar:has(.menubar-menu-button.open) > .titlebar-container {
++	opacity: 1;
++}
++
+ .monaco-workbench .part.titlebar > .titlebar-container > .titlebar-left > .menubar {
+ 	/* move menubar above drag region as negative z-index on drag region cause greyscale AA */
+ 	z-index: 2500;
+diff --git a/src/vs/workbench/contrib/browserView/electron-browser/features/browserNavigationFeatures.ts b/src/vs/workbench/contrib/browserView/electron-browser/features/browserNavigationFeatures.ts
+index 50e4f362b9fc..1c8e77f4ba1e 100644
+--- a/src/vs/workbench/contrib/browserView/electron-browser/features/browserNavigationFeatures.ts
++++ b/src/vs/workbench/contrib/browserView/electron-browser/features/browserNavigationFeatures.ts
+@@ -4,7 +4,7 @@
+  *--------------------------------------------------------------------------------------------*/
+ 
+ import { localize, localize2 } from '../../../../../nls.js';
+-import { $ } from '../../../../../base/browser/dom.js';
++import { $, hide, show } from '../../../../../base/browser/dom.js';
+ import { disposableTimeout } from '../../../../../base/common/async.js';
+ import { Disposable, DisposableStore, MutableDisposable } from '../../../../../base/common/lifecycle.js';
+ import { Codicon } from '../../../../../base/common/codicons.js';
+@@ -46,6 +46,7 @@ import {
+ 	IBrowserUrlSuggestionAction,
+ } from '../browserEditor.js';
+ import { BrowserUrlBarWidget, IBrowserUrlBarHost, IUrlPickerItem } from '../widgets/browserUrlBarWidget.js';
++import { isHtoolsBrowserResource } from '../../../../../vshoon/common/editorTabFilter.js';
+ 
+ const CONTEXT_BROWSER_CAN_GO_BACK = new RawContextKey<boolean>('browserCanGoBack', false, localize('browser.canGoBack', "Whether the browser can go back"));
+ const CONTEXT_BROWSER_CAN_GO_FORWARD = new RawContextKey<boolean>('browserCanGoForward', false, localize('browser.canGoForward', "Whether the browser can go forward"));
+@@ -157,10 +158,26 @@ class BrowserNavigationBar extends Disposable {
+ 
+ 	refreshUrl(): void { this._urlBar.refreshUrl(); }
+ 	previewUrl(url: string): void { this._urlBar.previewUrl(url); }
+-	focusUrlInput(): void { this._urlBar.focusUrlInput(); }
+-	openUrlPicker(): void { this._urlBar.openUrlPicker(); }
++	focusUrlInput(): void {
++		if (this.element.style.display !== 'none') {
++			this._urlBar.focusUrlInput();
++		}
++	}
++	openUrlPicker(): void {
++		if (this.element.style.display !== 'none') {
++			this._urlBar.openUrlPicker();
++		}
++	}
+ 	clear(): void { this._urlBar.clear(); }
+ 
++	setVisible(visible: boolean): void {
++		if (visible) {
++			show(this.element);
++		} else {
++			hide(this.element);
++		}
++	}
++
+ 	mountContributions(contributions: readonly BrowserEditorContribution[]): void {
+ 		this._contributions = contributions;
+ 		this._contributionListeners.clear();
+@@ -281,13 +298,15 @@ export class BrowserNavigationFeatures extends BrowserEditorContribution {
+ 		this._navbar.mountContributions(contributions);
+ 	}
+ 
+-	override prerenderInput(_input: BrowserEditorInput): void {
++	override prerenderInput(input: BrowserEditorInput): void {
++		this._navbar.setVisible(!isHtoolsBrowserResource(input.resource));
+ 		this._navbar.refreshUrl();
+ 		this._canGoBackContext.set(false);
+ 		this._canGoForwardContext.set(false);
+ 	}
+ 
+ 	protected override onModelAttached(model: IBrowserViewModel, store: DisposableStore): void {
++		this._navbar.setVisible(!isHtoolsBrowserResource(this.editor.input?.resource));
+ 		// A model that is already loading on attach (e.g. switching back to a
+ 		// tab mid-navigation) counts as having initiated navigation.
+ 		this._hasInitiatedNavigation = model.loading;
+diff --git a/src/vs/workbench/contrib/browserView/electron-browser/features/webContentsViewRendererFeature.ts b/src/vs/workbench/contrib/browserView/electron-browser/features/webContentsViewRendererFeature.ts
+index be59092f2f6c..0c2b82732fa7 100644
+--- a/src/vs/workbench/contrib/browserView/electron-browser/features/webContentsViewRendererFeature.ts
++++ b/src/vs/workbench/contrib/browserView/electron-browser/features/webContentsViewRendererFeature.ts
+@@ -179,12 +179,22 @@ class WebContentsViewRendererFeature extends BrowserEditorContribution {
+ 		this._model = model;
+ 		this._setBackgroundImage(model.screenshot);
+ 
+-		store.add(model.onDidChangeVisibility(() => void this._doScreenshot()));
++		store.add(model.onDidChangeVisibility(() => {
++			// A late event from an earlier hide or show can contradict the current editor state,
++			// leaving the page hidden behind its placeholder screenshot. Reconcile before capturing.
++			this._refresh();
++			void this._doScreenshot();
++		}));
+ 		store.add(model.onDidKeyCommand(keyEvent => void this._handleKeyEvent(keyEvent)));
+ 		store.add(model.onDidNavigate(() => this._refresh()));
+ 		store.add(model.onDidChangeLoadingState(() => this._refresh()));
+ 
+ 		this._refresh();
++		if (this._shouldShowPage()) {
++			// `model.visible` may still echo a show from before the last detach, whose hide this
++			// new listener never sees. Ask again; showing an already visible page does nothing.
++			void model.setVisible(true);
++		}
+ 		void this._doScreenshot();
+ 	}
+ 

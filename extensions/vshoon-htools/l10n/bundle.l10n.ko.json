@@ -6,6 +6,7 @@
 	"Open in Browser": "브라우저에서 열기",
 	"Cannot connect to Htools server ({0}).": "Htools 서버({0})에 연결할 수 없습니다.",
 	"Opening Htools…": "Htools를 여는 중…",
+	"Sign in to Htools in your browser.": "브라우저에서 Htools에 로그인하세요.",
 	"Check the Htools server URL. The local Node.js server uses port 3080 and Docker Compose uses port 3030.": "Htools 서버 주소를 확인하세요. 로컬 Node.js 서버는 3080, Docker Compose는 3030 포트를 사용합니다.",
 	"Htools did not finish loading. Try reconnecting or opening it in your browser.": "Htools를 불러오지 못했습니다. 다시 연결하거나 브라우저에서 열어 보세요.",
 	"Htools did not finish loading. If sign-in is required, open it in your browser.": "Htools를 불러오지 못했습니다. 로그인이 필요하면 브라우저에서 열어 주세요.",

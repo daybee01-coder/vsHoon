@@ -7,7 +7,7 @@ import assert from 'assert';
 import { URI } from '../../../base/common/uri.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../base/test/common/utils.js';
 import { MockContextKeyService } from '../../../platform/keybinding/test/common/mockKeybindingService.js';
-import { bindVShoonEditorTabFilter, classifyVShoonEditorTab, IVShoonEditorTab, VShoonEditorTabFilter, VSHOON_EDITOR_TAB_FILTER_CONTEXT } from '../../common/editorTabFilter.js';
+import { bindVShoonEditorTabFilter, classifyVShoonEditorTab, isHtoolsEditor, IVShoonEditorTab, VShoonEditorTabFilter, VSHOON_EDITOR_TAB_FILTER_CONTEXT } from '../../common/editorTabFilter.js';
 
 suite('VShoon Editor Tab Filter', () => {
 	const store = ensureNoDisposablesAreLeakedInTestSuite();
@@ -23,11 +23,20 @@ suite('VShoon Editor Tab Filter', () => {
 	const vsmmTextNote: IVShoonEditorTab = { typeId: 'workbench.editors.files.fileEditorInput', resource: URI.file('/notes/Plain.txt') };
 	const projectTextFile: IVShoonEditorTab = { typeId: 'workbench.editors.files.fileEditorInput', resource: URI.file('/project/Notes.txt') };
 	const htoolsWebview: IVShoonEditorTab = { typeId: 'workbench.editors.webviewInput', editorId: 'mainThreadWebview-vshoon.htools.app', viewType: 'mainThreadWebview-vshoon.htools.app', resource: undefined };
+	const htoolsBrowser: IVShoonEditorTab = { typeId: 'workbench.editorinputs.browser', resource: URI.parse('vscode-browser:/vshoon.htools.browser-1') };
+	const otherBrowser: IVShoonEditorTab = { typeId: 'workbench.editorinputs.browser', resource: URI.parse('vscode-browser:/browser-2') };
 
-	test('classifies terminals as SSH, SQL by language or extension, VSMM/Htools by viewType or extension, everything else as main', () => {
+	test('classifies terminal, SQL, VSMM, Htools and main editors', () => {
 		assert.deepStrictEqual(
-			[terminal, javaFile, sqlFile, untitledSql, untitledText, vsmmNote, vsmmConverter, vsmmSource, vsmmTextNote, projectTextFile, htoolsWebview].map(editor => classifyVShoonEditorTab(editor, '/notes')),
-			['ssh', 'main', 'sql', 'sql', 'main', 'vsmm', 'vsmm', 'vsmm', 'vsmm', 'main', 'htools']
+			[terminal, javaFile, sqlFile, untitledSql, untitledText, vsmmNote, vsmmConverter, vsmmSource, vsmmTextNote, projectTextFile, htoolsWebview, htoolsBrowser, otherBrowser].map(editor => classifyVShoonEditorTab(editor, '/notes')),
+			['ssh', 'main', 'sql', 'sql', 'main', 'vsmm', 'vsmm', 'vsmm', 'vsmm', 'main', 'htools', 'htools', 'main']
+		);
+	});
+
+	test('limits Htools layout to its webview and integrated browser editor', () => {
+		assert.deepStrictEqual(
+			[htoolsWebview, htoolsBrowser, otherBrowser, javaFile, undefined].map(isHtoolsEditor),
+			[true, true, false, false, false]
 		);
 	});
 

@@ -5,6 +5,7 @@
 
 import { Emitter, Event } from '../../base/common/event.js';
 import { Disposable, IDisposable, markAsSingleton } from '../../base/common/lifecycle.js';
+import { Schemas } from '../../base/common/network.js';
 import { extname } from '../../base/common/resources.js';
 import { URI } from '../../base/common/uri.js';
 import { IContextKeyService, RawContextKey } from '../../platform/contextkey/common/contextkey.js';
@@ -22,6 +23,7 @@ const TERMINAL_EDITOR_TYPE_ID = 'workbench.editors.terminal';
 const SQL_LANGUAGE_ID = 'sql';
 const VSMM_VIEW_TYPE_PREFIX = 'vshoon.vsmm.';
 const HTOOLS_VIEW_TYPE_PREFIX = 'vshoon.htools.';
+export const HTOOLS_BROWSER_ID_PREFIX = 'vshoon.htools.browser-';
 const MAIN_THREAD_WEBVIEW_PREFIX = 'mainThreadWebview-';
 
 /**
@@ -74,6 +76,14 @@ function isHtoolsViewType(value: string | undefined): boolean {
 	return hasPrefixedViewType(value, HTOOLS_VIEW_TYPE_PREFIX);
 }
 
+export function isHtoolsBrowserResource(resource: URI | undefined): boolean {
+	return resource?.scheme === Schemas.vscodeBrowser && resource.path.startsWith(`/${HTOOLS_BROWSER_ID_PREFIX}`);
+}
+
+export function isHtoolsEditor(editor: IVShoonEditorTab | undefined): boolean {
+	return !!editor && (isHtoolsViewType(editor.editorId) || isHtoolsViewType(editor.viewType) || isHtoolsBrowserResource(editor.resource));
+}
+
 function normalizeFolderPrefix(path: string | undefined): string | undefined {
 	if (!path) {
 		return undefined;
@@ -116,7 +126,7 @@ export function classifyVShoonEditorTab(editor: IVShoonEditorTab, vsmmNotesRoot?
 		return 'ssh';
 	}
 
-	if (isHtoolsViewType(editor.editorId) || isHtoolsViewType(editor.viewType)) {
+	if (isHtoolsEditor(editor)) {
 		return 'htools';
 	}
 

@@ -60,7 +60,8 @@
 		"VSH-0019-localized-extension-cache.patch",
 		"VSH-0020-windows-taskbar-jump-list.patch",
 		"VSH-0021-terminal-ime-memory.patch",
-		"VSH-0022-vsmm-display-label.patch"
+		"VSH-0022-vsmm-display-label.patch",
+		"VSH-0023-htools-chrome.patch"
 	],
 	"$languagePacksComment": "Display language translations. They are Microsoft's, MIT licensed, and released on their own schedule, so they are pinned and fetched like the core rather than committed. `npm run sync:i18n` regenerates the built-in packs.",
 	"languagePacks": {

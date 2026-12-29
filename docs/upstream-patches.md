@@ -29,6 +29,17 @@
 | VSH-0020 | `patches/VSH-0020-windows-taskbar-jump-list.patch` | Windows 작업 표시줄 점프 목록 작업 항목 위임 seam |
 | VSH-0021 | `patches/VSH-0021-terminal-ime-memory.patch` | VSsh SSH 터미널 포커스 전환 시 Windows 한/영 IME 상태 기억·복원 연결 |
 | VSH-0022 | `patches/VSH-0022-vsmm-display-label.patch` | VSMM 고유 파일명 접두사(`vsmm_<8-hex>__`)를 편집기 탭·창 제목·빠른 열기·경로 표시에서 제거 |
+| VSH-0023 | `patches/VSH-0023-htools-chrome.patch` | Htools에서 브라우저 도구 모음 숨김, 활동 표시줄 가장자리 호버, 상단 메뉴 겹침 처리 |
+
+## VSH-0023 — Htools 화면 공간
+
+- 목적: Htools의 내장 브라우저 도구 모음을 숨기고, 활동 표시줄은 창 가장자리에 포인터를 1초 두면 잠시 표시한다. VShoon 상단 메뉴가 열리면 Htools 화면 위에 표시한다.
+- 수정한 upstream 파일: `src/vs/workbench/browser/layout.ts`, `src/vs/workbench/contrib/browserView/electron-browser/features/browserNavigationFeatures.ts`, `src/vs/workbench/contrib/browserView/electron-browser/features/webContentsViewRendererFeature.ts`, `src/vs/workbench/browser/parts/titlebar/media/titlebarpart.css`.
+- 수정 이유: 확장 API로 활성 편집기별 Workbench 레이아웃이나 브라우저 도구 모음의 표시를 제어할 수 없다. 상단 메뉴가 제목 표시줄의 표시 영역 아래로 펼쳐져도 겹침 감지가 동작하도록 메뉴 레이어를 올린다. 편집기를 빠르게 오가면 늦게 도착한 표시 상태 이벤트 때문에 페이지가 숨겨진 채 스크린샷만 남으므로, 이벤트를 받을 때 표시 상태를 다시 맞춘다.
+- 의존성: VShoon의 `isHtoolsEditor`·`isHtoolsBrowserResource`·`HtoolsActivityBarReveal`, Workbench 메인 편집기 활성 변경 이벤트와 그리드, 내장 브라우저의 탐색 막대 수명주기 및 메뉴 겹침 감지. 활동 표시줄 설정을 반영해 Htools를 벗어날 때 표시를 복원한다.
+- 충돌 위험도: 낮음. 편집기 전환 이벤트, 활동 표시줄 표시 계산, 브라우저 콘텐츠 여백, 제목 메뉴의 열린 상태에 의존한다.
+- 테스트: 편집기 분류 및 호버 지연 단위 테스트, 대상 ESLint 및 계층 검사, Windows 개발 빌드의 도구 모음 숨김·가장자리 호버·상단 메뉴 겹침 확인.
+- 제거 조건: upstream이 편집기별 브라우저 도구 모음과 활동 표시줄의 표시 정책을 제공하고 상단 메뉴 레이어를 처리하는 경우.
 
 ## VSH-0022 — VSMM 고유 파일명 접두사 표시 제거
 
@@ -99,7 +110,7 @@ Copilot 변경의 충돌 위험도는 낮다. `compile-copilot-extension-build`�
 - VShoon 소유 구현: `src/vs/vshoon/common/editorTabFilter.ts`(분류, 창 단위 필터 상태, 그룹 context key
   연결), `src/vs/vshoon/browser/editorTabFilter.ts`(제목 도구 모음 드롭다운과 명령 팔레트 명령
   `vshoon.editorTabs.show.{all,main,ssh,sql,vsmm,htools}`).
-- 분류: 편집기 영역 터미널(`workbench.editors.terminal`, VSsh SSH·WSL 세션) → SSH, Htools 풀스크린 웹뷰(`vshoon.htools.*`) → Htools, VSMM 커스텀 편집기·웹뷰(`vshoon.vsmm.*`) 및 `.vsmm`/`.vsmm.md` 파일 → VSMM, 언어가 `sql`이거나
+- 분류: 편집기 영역 터미널(`workbench.editors.terminal`, VSsh SSH·WSL 세션) → SSH, Htools 풀스크린 웹뷰(`vshoon.htools.*`)와 Htools 내장 브라우저 편집기(`vscode-browser:/vshoon.htools.browser-*`) → Htools, VSMM 커스텀 편집기·웹뷰(`vshoon.vsmm.*`) 및 `.vsmm`/`.vsmm.md` 파일 → VSMM, 언어가 `sql`이거나
   확장자가 `.sql`인 편집기(DBConn의 제목 없는 스크립트 포함) → SQL, 나머지 → 메인.
 - 동작: seam은 세 곳이다. (1) 필터가 바뀌면 각 그룹이 활성 편집기가 숨겨질 경우 그 그룹에서 가장 최근에 쓴
   보이는 편집기로 바꾸고 탭을 다시 그린다. 해당 그룹에 맞는 편집기가 없으면 활성 탭 하나만 남긴다.
@@ -273,6 +284,8 @@ What shipping it means:
 - 수정한 upstream 파일: `eslint.config.js`.
 - 이유: 새 제품 소스 루트는 명시적인 `code-import-patterns` 대상이 없으면 린트 경고가 발생하고 계층 위반도 검사할 수 없다.
 - 허용 의존성: VShoon은 `vs/base`, `vs/base/parts`, `vs/platform`, `vs/code`, `vs/vshoon`을 사용할 수 있다. 제품 진입 seam을 위해 `vs/code`에서 `vs/vshoon`으로 향하는 참조도 허용한다.
+- `src/vs/vshoon/browser/htoolsBrowser.ts`는 Cloudflare Access 로그인을 Workbench의 메인 편집기에서 열기 위해 `IBrowserViewWorkbenchService`, `IEditorGroupsService`, `IEditorService`를 참조한다. 이 파일에 세 서비스의 모듈 경로만 허용한다.
+- `layout.ts`와 내장 브라우저의 `browserNavigationFeatures.ts`는 Htools 레이아웃을 구분하는 VShoon의 `editorTabFilter.js`를 참조한다. `layout.ts`는 가장자리 호버를 처리하는 `htoolsActivityBar.js`도 참조한다.
 - 충돌 위험도: 낮음. upstream import 규칙 배열의 인접 변경 시 수동 병합이 필요할 수 있다.
 - 검증: VShoon 소스 및 테스트 파일 대상 ESLint, 전체 계층 검사.
 - 제거 조건: VShoon 소스가 upstream 표준 루트로 이동하거나 별도 ESLint 구성을 사용하게 되는 경우.

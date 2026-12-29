@@ -6,10 +6,11 @@
 import { randomBytes } from 'node:crypto';
 import * as vscode from 'vscode';
 import { LocalWslBridgeServer } from './localWslBridge';
-import { buildHtoolsEmbedUrl, DEFAULT_HTOOLS_URL, extractHtoolsOrigin, findHtoolsServer, normalizeHtoolsServerUrl } from './url';
+import { buildHtoolsEmbedUrl, DEFAULT_HTOOLS_URL, extractHtoolsOrigin, findHtoolsServer, normalizeHtoolsServerUrl, shouldOpenHtoolsInIntegratedBrowser } from './url';
 
 const APP_VIEW_TYPE = 'vshoon.htools.app';
 const LAUNCHER_VIEW_ID = 'vshoon.htools.launcher';
+const INTEGRATED_BROWSER_COMMAND = '_vshoon.htools.openIntegratedBrowser';
 
 function getServerConfiguration(): { url: string; useDefault: boolean } {
 	const config = vscode.workspace.getConfiguration('vshoon.htools');
@@ -62,6 +63,7 @@ class HtoolsAppController implements vscode.Disposable {
 	private opening = false;
 	private loadId = 0;
 	private connectedUrl: string | undefined;
+	private integratedUrl: string | undefined;
 
 	constructor() {
 		this.disposables.push(
@@ -87,7 +89,7 @@ class HtoolsAppController implements vscode.Disposable {
 	 * Opens Htools as the single full-screen main page and hides sidebar, auxiliary bar,
 	 * bottom panel, and top editor tabs.
 	 */
-	async openFullscreen(): Promise<void> {
+	async openFullscreen(reload = false): Promise<void> {
 		if (this.opening) {
 			return;
 		}
@@ -95,7 +97,7 @@ class HtoolsAppController implements vscode.Disposable {
 		try {
 			if (this.panel) {
 				this.panel.reveal(vscode.ViewColumn.One, false);
-			} else {
+			} else if (!await this.returnToIntegratedBrowser(reload)) {
 				this.panel = vscode.window.createWebviewPanel(
 					APP_VIEW_TYPE,
 					vscode.l10n.t("Htools"),
@@ -134,7 +136,7 @@ class HtoolsAppController implements vscode.Disposable {
 						this.panel = undefined;
 					}
 				});
-				await this.renderPanel(panel);
+				await this.renderPanel(panel, reload);
 			}
 
 			// Hide sidebar, auxiliary bar, bottom panel, and switch editor tab filter to Htools (hides top tab bar).
@@ -149,11 +151,36 @@ class HtoolsAppController implements vscode.Disposable {
 		}
 	}
 
+	/** Returns to the browser editor directly, without flashing the connection page over it. */
+	private async returnToIntegratedBrowser(reload: boolean): Promise<boolean> {
+		if (!this.integratedUrl || this.integratedUrl !== getServerConfiguration().url) {
+			return false;
+		}
+		return this.showIntegratedBrowser(this.integratedUrl, reload);
+	}
+
+	private async showIntegratedBrowser(serverUrl: string, navigate: boolean): Promise<boolean> {
+		try {
+			return await vscode.commands.executeCommand<boolean>(INTEGRATED_BROWSER_COMMAND, buildHtoolsEmbedUrl(serverUrl, getEmbedTheme()), navigate) === true;
+		} catch (error) {
+			console.warn('[Htools] Integrated Browser is unavailable.', error);
+			return false;
+		}
+	}
+
 	async refreshPanel(): Promise<void> {
 		if (!this.panel) {
 			return;
 		}
-		await this.renderPanel(this.panel);
+		await this.renderPanel(this.panel, true);
+	}
+
+	async reload(): Promise<void> {
+		if (this.panel) {
+			await this.refreshPanel();
+		} else if (this.integratedUrl) {
+			await this.openFullscreen(true);
+		}
 	}
 
 	async openInBrowser(): Promise<void> {
@@ -182,12 +209,13 @@ class HtoolsAppController implements vscode.Disposable {
 		await vscode.workspace.getConfiguration('vshoon.htools').update('serverUrl', normalized, vscode.ConfigurationTarget.Global);
 	}
 
-	private async renderPanel(panel: vscode.WebviewPanel): Promise<void> {
+	private async renderPanel(panel: vscode.WebviewPanel, reload: boolean): Promise<void> {
 		const loadId = ++this.loadId;
 		this.connectedUrl = undefined;
 		const { url, useDefault } = getServerConfiguration();
 		this.renderConnectionStatus(panel, url, true);
 		const serverUrl = await findHtoolsServer(url, useDefault, checkServerReachable);
+		const browserSignIn = serverUrl !== undefined && await shouldOpenHtoolsInIntegratedBrowser(serverUrl);
 		if (this.panel !== panel || this.loadId !== loadId) {
 			return;
 		}
@@ -197,6 +225,18 @@ class HtoolsAppController implements vscode.Disposable {
 		}
 		this.connectedUrl = serverUrl;
 		const embedUrl = buildHtoolsEmbedUrl(serverUrl, getEmbedTheme());
+		if (browserSignIn) {
+			const navigate = reload || (this.integratedUrl !== undefined && this.integratedUrl !== serverUrl);
+			const opened = await this.showIntegratedBrowser(serverUrl, navigate);
+			if (this.panel !== panel || this.loadId !== loadId) {
+				return;
+			}
+			if (opened) {
+				this.integratedUrl = serverUrl;
+				panel.dispose();
+				return;
+			}
+		}
 		const origin = extractHtoolsOrigin(serverUrl);
 		const nonce = randomBytes(16).toString('hex');
 		const termCfg = vscode.workspace.getConfiguration('terminal.integrated');
@@ -209,7 +249,9 @@ class HtoolsAppController implements vscode.Disposable {
 			minimumContrastRatio: Number(termCfg.get<number>('minimumContrastRatio') ?? 4.5)
 		};
 
-		const loadingLabel = escapeHtml(vscode.l10n.t("Opening Htools…"));
+		const loadingLabel = escapeHtml(browserSignIn
+			? vscode.l10n.t("Sign in to Htools in your browser.")
+			: vscode.l10n.t("Opening Htools…"));
 		const timeoutLabel = escapeHtml(new URL(serverUrl).protocol === 'https:'
 			? vscode.l10n.t("Htools did not finish loading. If sign-in is required, open it in your browser.")
 			: vscode.l10n.t("Htools did not finish loading. Try reconnecting or opening it in your browser."));
@@ -257,6 +299,10 @@ class HtoolsAppController implements vscode.Disposable {
 			font: inherit;
 			cursor: pointer;
 		}
+	button.primary {
+		background: var(--vscode-button-background);
+		color: var(--vscode-button-foreground);
+	}
 	</style>
 </head>
 <body>
@@ -264,9 +310,9 @@ class HtoolsAppController implements vscode.Disposable {
 	<div id="status">
 		<span role="status" id="loading">${loadingLabel}</span>
 		<span role="status" id="timeout" hidden>${timeoutLabel}</span>
-		<div id="actions" hidden>
-			<button type="button" id="reload">${reloadLabel}</button>
-			<button type="button" id="open-external">${browserLabel}</button>
+		<div id="actions"${browserSignIn ? '' : ' hidden'}>
+			<button type="button" id="reload"${browserSignIn ? ' hidden' : ''}>${reloadLabel}</button>
+			<button type="button" id="open-external" class="primary">${browserLabel}</button>
 		</div>
 	</div>
 	<script nonce="${nonce}">
@@ -276,7 +322,7 @@ class HtoolsAppController implements vscode.Disposable {
 		const terminalPrefs = ${JSON.stringify(terminalPrefs)};
 		let localBridge;
 		let frameReady = false;
-		const timer = setTimeout(() => {
+		const timer = ${browserSignIn} ? undefined : setTimeout(() => {
 			document.getElementById('status').classList.add('timed-out');
 			document.getElementById('loading').hidden = true;
 			document.getElementById('timeout').hidden = false;
@@ -479,7 +525,7 @@ export function activate(context: vscode.ExtensionContext): void {
 		controller,
 		vscode.window.registerWebviewViewProvider(LAUNCHER_VIEW_ID, launcher),
 		vscode.commands.registerCommand('vshoon.htools.open', () => controller.openFullscreen()),
-		vscode.commands.registerCommand('vshoon.htools.reload', () => controller.refreshPanel()),
+		vscode.commands.registerCommand('vshoon.htools.reload', () => controller.reload()),
 		vscode.commands.registerCommand('vshoon.htools.openInBrowser', () => controller.openInBrowser()),
 		vscode.commands.registerCommand('vshoon.htools.configure', () => controller.configureServerUrl())
 	);

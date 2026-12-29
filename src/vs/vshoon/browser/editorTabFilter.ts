@@ -10,6 +10,7 @@ import { Action2, MenuId, MenuRegistry, registerAction2 } from '../../platform/a
 import { CommandsRegistry } from '../../platform/commands/common/commands.js';
 import { ServicesAccessor } from '../../platform/instantiation/common/instantiation.js';
 import { VShoonEditorTabFilterValue, VSHOON_EDITOR_TAB_FILTER_CONTEXT, vshoonEditorTabFilter } from '../common/editorTabFilter.js';
+import './htoolsBrowser.js';
 
 export { bindVShoonEditorTabFilter, vshoonEditorTabFilter } from '../common/editorTabFilter.js';
 

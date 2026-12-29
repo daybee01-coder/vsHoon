@@ -1,8 +1,40 @@
 diff --git a/eslint.config.js b/eslint.config.js
-index b9221655462a..12aa3fa21fcc 100644
+index b9221655462a..73e5f9c87184 100644
 --- a/eslint.config.js
 +++ b/eslint.config.js
-@@ -1907,6 +1907,7 @@ export default defineConfig(
+@@ -1780,6 +1780,31 @@ export default defineConfig(
+ 						'vs/editor/*'
+ 					]
+ 				},
++				{
++					'target': 'src/vs/workbench/browser/layout.ts',
++					'layer': 'browser',
++					'restrictions': [
++						'vs/base/~',
++						'vs/base/parts/*/~',
++						'vs/platform/*/~',
++						'vs/editor/~',
++						'vs/workbench/~',
++						'vs/workbench/services/*/~',
++						'vs/vshoon/browser/htoolsActivityBar.js',
++						'vs/vshoon/common/editorTabFilter.js'
++					]
++				},
++				{
++					'target': 'src/vs/workbench/contrib/browserView/electron-browser/features/browserNavigationFeatures.ts',
++					'layer': 'electron-browser',
++					'restrictions': [
++						'vs/base/~',
++						'vs/platform/*/~',
++						'vs/workbench/services/*/~',
++						'vs/workbench/contrib/browserView/~',
++						'vs/vshoon/common/editorTabFilter.js'
++					]
++				},
+ 				{
+ 					'target': 'src/vs/workbench/~',
+ 					'restrictions': [
+@@ -1907,6 +1932,7 @@ export default defineConfig(
  						'vs/editor/~',
  						'vs/editor/contrib/*/~',
  						'vs/code/~',
@@ -10,10 +42,22 @@ index b9221655462a..12aa3fa21fcc 100644
  						{
  							'when': 'hasBrowser',
  							'pattern': 'vs/workbench/workbench.web.main.js'
-@@ -1936,6 +1937,60 @@ export default defineConfig(
+@@ -1936,6 +1962,72 @@ export default defineConfig(
  						'vs/sessions/sessions.desktop.main.js'
  					]
  				},
++				{
++					'target': 'src/vs/vshoon/browser/htoolsBrowser.ts',
++					'layer': 'browser',
++					'restrictions': [
++						'vs/base/~',
++						'vs/platform/*/~',
++						'vs/vshoon/~',
++						'vs/workbench/contrib/browserView/common/browserView.js',
++						'vs/workbench/services/editor/common/editorGroupsService.js',
++						'vs/workbench/services/editor/common/editorService.js'
++					]
++				},
 +				{
 +					'target': 'src/vs/vshoon/~',
 +					'restrictions': [

@@ -4,6 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 export const DEFAULT_HTOOLS_URL = 'http://127.0.0.1:3080';
+const PRODUCTION_HTOOLS_ORIGIN = 'https://htools.shoonyee.com';
 const LOCAL_DOCKER_HTOOLS_URL = 'http://127.0.0.1:3030';
 
 /** Let the webview open HTTPS servers directly and probe ports for local HTTP setups. */
@@ -56,6 +57,32 @@ export function buildHtoolsEmbedUrl(baseUrl: string, theme: 'dark' | 'light' | u
 		url.searchParams.set('theme', theme);
 	}
 	return url.toString();
+}
+
+/** Selects top-level navigation for production and other Cloudflare Access deployments. */
+export async function shouldOpenHtoolsInIntegratedBrowser(baseUrl: string, request = fetch): Promise<boolean> {
+	const url = new URL(baseUrl);
+	if (url.origin === PRODUCTION_HTOOLS_ORIGIN) {
+		return true;
+	}
+	if (url.protocol !== 'https:') {
+		return false;
+	}
+	try {
+		const embedUrl = buildHtoolsEmbedUrl(baseUrl, undefined);
+		const response = await request(embedUrl, { redirect: 'manual', signal: AbortSignal.timeout(2500) });
+		void response.body?.cancel().catch(() => undefined);
+		const location = response.headers.get('location');
+		if (!location || ![301, 302, 303, 307, 308].includes(response.status)) {
+			return false;
+		}
+		const destination = new URL(location, embedUrl);
+		return destination.protocol === 'https:'
+			&& destination.hostname.endsWith('.cloudflareaccess.com')
+			&& destination.pathname.startsWith('/cdn-cgi/access/login/');
+	} catch {
+		return false;
+	}
 }
 
 /**
