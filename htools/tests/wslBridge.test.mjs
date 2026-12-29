@@ -95,13 +95,15 @@ test('Local WSL bridge enforces token auth, PNA CORS headers, FS ops, and live P
 				const timer = setTimeout(() => { ws.close(); rejectOut(new Error(`PTY timed out; received: ${acc}`)); }, 5000);
 				ws.on('open', () => {
 					ws.send(JSON.stringify({ type: 'resize', cols: 80, rows: 24 }));
+					// Split the UTF-8 bytes of 한 across PTY reads. The command echo contains only ASCII.
+					ws.send(JSON.stringify({ type: 'input', data: "printf '\\355\\225'; sleep 0.1; printf '\\234\\n'\n" }));
 					ws.send(JSON.stringify({ type: 'input', data: 'export HTOOLS_PERSIST_VAR=SURVIVED_RELOAD; echo FIRST_CONNECT_OK\n' }));
 				});
 				ws.on('message', raw => {
 					const msg = JSON.parse(raw.toString('utf8'));
 					if (msg.type === 'output') {
 						acc += msg.data;
-						if (acc.includes('FIRST_CONNECT_OK')) {
+						if (acc.includes('FIRST_CONNECT_OK') && acc.includes('한')) {
 							clearTimeout(timer);
 							ws.close();
 							resolveOut(acc);
@@ -111,6 +113,7 @@ test('Local WSL bridge enforces token auth, PNA CORS headers, FS ops, and live P
 				ws.on('error', err => { clearTimeout(timer); rejectOut(err); });
 			});
 			assert.ok(firstOut.includes('FIRST_CONNECT_OK'));
+			assert.ok(firstOut.includes('한'));
 
 			// Second connection with same terminalId: reattaches to SAME shell (variable still set + scrollback replayed)
 			const second = await new Promise((resolveOut, rejectOut) => {

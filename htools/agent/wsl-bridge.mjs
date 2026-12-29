@@ -564,12 +564,8 @@ function createPersistentLocalPty(terminalId, target, onDestroy) {
 		}
 	};
 
-	child.stdout.on('data', chunk => {
-		entry.pushOutput(chunk.toString('utf8'));
-	});
-	child.stderr.on('data', chunk => {
-		entry.pushOutput(chunk.toString('utf8'));
-	});
+	child.stdout.setEncoding('utf8').on('data', entry.pushOutput);
+	child.stderr.setEncoding('utf8').on('data', entry.pushOutput);
 	child.on('error', err => {
 		entry.status = 'error';
 		entry.statusMessage = `WSL 실행 오류: ${err.message}`;

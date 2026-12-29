@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { createTerminalImeAddon } from '../public/terminalIme.js';
+import { composeJamo, createTerminalImeAddon } from '../public/terminalIme.js';
 
 function setup(t, desktop = false) {
 	const ime = createTerminalImeAddon(() => sent.push('\n'));
@@ -73,8 +73,10 @@ for (const ended of [false, true]) {
 
 test('Shift+Enter sends the syllable once before the newline', async t => {
 	const { ime, terminal, sent } = setup(t);
+	// No native commit arrives here, so the addon falls back to blur.
 	ime.runAfterComposition(terminal, () => sent.push('\n'));
-	await delay(5);
+	assert.deepEqual(sent, []);
+	await delay(150);
 	assert.deepEqual(sent, ['한', '\n']);
 });
 
@@ -135,12 +137,15 @@ test('desktop commits continuous syllables once across overlapping browser event
 	assert.equal(sent.join(''), '한지금처럼처럼');
 });
 
-test('Shift+Enter with IME key 229 commits before newline and ignores late end', async t => {
+test('Shift+Enter with IME key 229 waits for the commit and ignores the reposted Enter', async t => {
 	const { fire, sent } = setup(t, true);
 	fire('keydown', { code: 'Enter', keyCode: 229, shiftKey: true, isComposing: true });
 	fire('compositionend', { data: '한' });
 	fire('keydown', { code: 'Enter', keyCode: 13, shiftKey: true });
+	fire('keyup', { code: 'Enter', keyCode: 13, shiftKey: true });
 	await delay(5);
+	assert.deepEqual(sent, ['한', '\n']);
+	fire('keydown', { code: 'Enter', keyCode: 13, shiftKey: true });
 	assert.deepEqual(sent, ['한', '\n', '\n']);
 });
 
@@ -148,4 +153,9 @@ test('Ctrl+Enter no longer invokes the newline shortcut', async t => {
 	const { fire, sent } = setup(t, true);
 	fire('keydown', { code: 'Enter', keyCode: 13, ctrlKey: true });
 	assert.deepEqual(sent, []);
+});
+
+test('jamo keys compose like a 2-beolsik IME', () => {
+	assert.deepEqual(['ㅈㅣㄱㅡㅁ', 'ㅇㅣㄹㅓㅎ', 'ㅇㅏㄴㅈㅏ', 'ㄱㅏㅂㅅ', 'ㅇㅗㅐ', 'ㄲㅏㄸㅏ', 'ㄴㅇㄹ', 'ㅏㅏ'].map(composeJamo),
+		['지금', '이렇', '안자', '값', '왜', '까따', 'ㄴㅇㄹ', 'ㅏㅏ']);
 });

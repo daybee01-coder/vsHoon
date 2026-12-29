@@ -3,6 +3,90 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+// Time allowed for the IME to commit a syllable by itself after Shift+Enter.
+export const nativeCommitTimeout = 100;
+
+/**
+ * Windows IMEs report Enter during a composition as key 229, then deliver the
+ * same physical press again as a real Enter after the commit. Drop the second one.
+ */
+export function createEnterRepostFilter() {
+	let armed = false;
+	return {
+		arm() {
+			armed = true;
+		},
+		reset() {
+			armed = false;
+		},
+		consume(event) {
+			if (!armed || event.keyCode === 229 || !isEnter(event)) return false;
+			armed = false;
+			event.preventDefault();
+			event.stopImmediatePropagation();
+			return true;
+		}
+	};
+}
+
+const initials = 'ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ';
+const vowels = 'ㅏㅐㅑㅒㅓㅔㅕㅖㅗㅘㅙㅚㅛㅜㅝㅞㅟㅠㅡㅢㅣ';
+const finals = ' ㄱㄲㄳㄴㄵㄶㄷㄹㄺㄻㄼㄽㄾㄿㅀㅁㅂㅄㅅㅆㅇㅈㅊㅋㅌㅍㅎ';
+const compoundJamo = new Map(['ㅗㅏㅘ', 'ㅗㅐㅙ', 'ㅗㅣㅚ', 'ㅜㅓㅝ', 'ㅜㅔㅞ', 'ㅜㅣㅟ', 'ㅡㅣㅢ', 'ㄱㅅㄳ', 'ㄴㅈㄵ', 'ㄴㅎㄶ',
+	'ㄹㄱㄺ', 'ㄹㅁㄻ', 'ㄹㅂㄼ', 'ㄹㅅㄽ', 'ㄹㅌㄾ', 'ㄹㅍㄿ', 'ㄹㅎㅀ', 'ㅂㅅㅄ'].map(entry => [entry.slice(0, 2), entry[2]]));
+// The standard Korean (2-beolsik) layout, for KeyA to KeyZ.
+const plainJamo = 'ㅁㅠㅊㅇㄷㄹㅎㅗㅑㅓㅏㅣㅡㅜㅐㅔㅂㄱㄴㅅㅕㅍㅈㅌㅛㅋ';
+const shiftedJamo = 'ㅁㅠㅊㅇㄸㄹㅎㅗㅑㅓㅏㅣㅡㅜㅒㅖㅃㄲㄴㅆㅕㅍㅉㅌㅛㅋ';
+
+function getJamo(event) {
+	const index = /^Key[A-Z]$/.test(event.code) ? event.code.charCodeAt(3) - 65 : -1;
+	return (event.shiftKey ? shiftedJamo : plainJamo)[index];
+}
+
+/**
+ * Builds the text that a 2-beolsik IME shows for a sequence of jamo keys.
+ */
+export function composeJamo(keys) {
+	let text = '';
+	let initial = '';
+	let vowel = '';
+	let final = '';
+	const flush = () => {
+		text += initial && vowel
+			? String.fromCharCode(0xAC00 + (initials.indexOf(initial) * 21 + vowels.indexOf(vowel)) * 28 + (final ? finals.indexOf(final) : 0))
+			: initial + vowel;
+		initial = vowel = final = '';
+	};
+	for (const key of keys) {
+		if (vowels.includes(key)) {
+			if (final) {
+				// A vowel takes the last final consonant as its own initial.
+				const pair = [...compoundJamo].find(([, compound]) => compound === final)?.[0];
+				const next = pair ? pair[1] : final;
+				final = pair ? pair[0] : '';
+				flush();
+				initial = next;
+				vowel = key;
+			} else if (vowel) {
+				const compound = compoundJamo.get(vowel + key);
+				if (!compound) flush();
+				vowel = compound ?? key;
+			} else {
+				vowel = key;
+			}
+		} else if (final && compoundJamo.has(final + key)) {
+			final = compoundJamo.get(final + key);
+		} else if (initial && vowel && !final && finals.includes(key)) {
+			final = key;
+		} else {
+			flush();
+			initial = key;
+		}
+	}
+	flush();
+	return text;
+}
+
 export function createTerminalImeAddon(onShiftEnter) {
 	const listeners = new AbortController();
 	let composing = false;
@@ -11,9 +95,26 @@ export function createTerminalImeAddon(onShiftEnter) {
 	let pendingText = '';
 	let compositionEndTimer;
 	let cleanupTimer;
-	let committed;
 	let compositionStart = 0;
+	let lateCommit;
 	let afterComposition = [];
+	let commitTimer;
+	let frame;
+	// After a focus change, for example a screen capture, Chrome on Windows can stop
+	// sending composition events. Only finished syllables arrive, as key characters.
+	let compositionLost = false;
+	let needsRefocus = false;
+	let refocusing = false;
+	let refocusTimer;
+	let jamoKeys = [];
+	const enterRepost = createEnterRepostFilter();
+	function flushAfterComposition() {
+		const actions = afterComposition;
+		afterComposition = [];
+		for (const action of actions) {
+			action();
+		}
+	}
 	return {
 		get composing() {
 			return composing;
@@ -23,44 +124,139 @@ export function createTerminalImeAddon(onShiftEnter) {
 				action();
 				return;
 			}
-			if (!composing) {
-				afterComposition.push(action);
-				return;
-			}
-			// Blur commits the active syllable before the newline.
-			terminal.blur();
-			terminal.focus();
-			action();
+			afterComposition.push(action);
+			if (!composing) return;
+			// The IME commits the syllable itself. Forcing a blur first makes that
+			// commit arrive again after the newline. Blur only if no commit comes.
+			clearTimeout(commitTimer);
+			commitTimer = setTimeout(() => {
+				if (!composing) return;
+				terminal.blur();
+				terminal.focus();
+			}, nativeCommitTimeout);
 		},
 		activate(terminal) {
 			const { element, textarea } = terminal;
 			const capture = { capture: true, signal: listeners.signal };
 			let awaitingInput = false;
+			let positioned = false;
+			let heldFrames = 0;
+			// Follow the cursor on every frame: the echo of the previous syllable moves
+			// it after the composition starts. Read the buffer, because xterm updates the
+			// textarea only on cursor moves, not on zoom or scroll.
+			const position = () => {
+				if ((direct || jamoKeys.length) && globalThis.requestAnimationFrame) frame = requestAnimationFrame(position);
+				// Codex draws in synchronized frames and parks the cursor elsewhere inside
+				// them. Hold the last position briefly, but never leave the preview unplaced.
+				if (positioned && terminal.modes?.synchronizedOutputMode && heldFrames++ < 6) return;
+				heldFrames = 0;
+				positioned = true;
+				const cell = terminal.dimensions?.css.cell;
+				if (cell?.width && cell.height) {
+					const { cursorX, cursorY, baseY, viewportY } = terminal.buffer.active;
+					textarea.style.left = Math.min(cursorX, terminal.cols - 1) * cell.width + 'px';
+					textarea.style.top = Math.min(baseY + cursorY - viewportY, terminal.rows - 1) * cell.height + 'px';
+					textarea.style.lineHeight = cell.height + 'px';
+				}
+				preview.style.left = textarea.style.left;
+				preview.style.top = textarea.style.top;
+				preview.style.lineHeight = textarea.style.lineHeight;
+			};
+			const isDesktop = () => !terminal.options.screenReaderMode
+				&& !/Android|iPhone|iPad/.test(textarea.ownerDocument.defaultView.navigator?.userAgent ?? '');
+			const show = text => {
+				if (!preview) {
+					preview = textarea.ownerDocument.createElement('span');
+					preview.style.cssText = 'position:absolute;z-index:2;white-space:pre;pointer-events:none;text-decoration:underline';
+					textarea.parentElement.append(preview);
+				}
+				preview.hidden = false;
+				preview.style.fontFamily = terminal.options.fontFamily;
+				preview.style.fontSize = terminal.options.fontSize + 'px';
+				preview.style.color = terminal.options.theme?.foreground ?? 'CanvasText';
+				preview.style.background = terminal.options.theme?.background ?? 'Canvas';
+				preview.textContent = text;
+				globalThis.cancelAnimationFrame?.(frame);
+				position();
+			};
+			const start = text => {
+				compositionLost = false;
+				needsRefocus = false;
+				jamoKeys = [];
+				direct = true;
+				composing = true;
+				awaitingInput = false;
+				pendingText = text;
+				show(text);
+			};
+			// Display only. The text to send always comes from the browser.
+			const setJamoKeys = keys => {
+				jamoKeys = keys;
+				if (direct) return;
+				if (compositionLost && keys.length) {
+					show(composeJamo(keys));
+				} else if (preview) {
+					globalThis.cancelAnimationFrame?.(frame);
+					preview.hidden = true;
+					preview.textContent = '';
+				}
+			};
+			const commitJamoKeys = text => {
+				// The key that ends a syllable arrives before the syllable. Keep the rest.
+				for (let length = jamoKeys.length; length > 0; length--) {
+					if (composeJamo(jamoKeys.slice(0, length)) === text) {
+						setJamoKeys(jamoKeys.slice(length));
+						return;
+					}
+				}
+				setJamoKeys([]);
+			};
+			// Make the browser connect the textarea to the IME again. Hide this from
+			// xterm, which would report a focus change to the program.
+			const scheduleRefocus = () => {
+				clearTimeout(refocusTimer);
+				refocusTimer = setTimeout(() => {
+					if (composing || jamoKeys.length || textarea.ownerDocument.activeElement !== textarea) return;
+					needsRefocus = false;
+					refocusing = true;
+					textarea.blur();
+					textarea.focus({ preventScroll: true });
+					refocusing = false;
+				}, 0);
+			};
 			// Own desktop IME events from start to finish. Do not let xterm schedule
 			// a second send from textarea offsets that can span multiple syllables.
 			const finish = text => {
 				composing = false;
 				direct = false;
+				globalThis.cancelAnimationFrame?.(frame);
 				pendingText = '';
 				preview.hidden = true;
 				preview.textContent = '';
-				committed = text;
+				// After a focus change, for example a screen capture, an IME can deliver the
+				// same syllable again as plain text, even after the next keydown.
+				lateCommit = text ? { text, time: Date.now() } : undefined;
+				clearTimeout(commitTimer);
 				if (text) terminal.input(text, true);
+				flushAfterComposition();
 				clearTimeout(cleanupTimer);
 				cleanupTimer = setTimeout(() => {
 					cleanupTimer = undefined;
-					committed = undefined;
 					if (!composing && !terminal.options.screenReaderMode) textarea.value = '';
 				}, 0);
 			};
 			element.addEventListener('compositionupdate', event => {
-				if (event.target !== textarea || !direct) return;
+				if (event.target !== textarea) return;
+				if (!composing && event.data && isDesktop()) {
+					// After a focus change an IME can continue without compositionstart.
+					// Ignore the syllable that the blur already sent.
+					if (event.data === lateCommit?.text && Date.now() - lateCommit.time < 1000) return;
+					start(event.data);
+				}
+				if (!direct) return;
 				event.stopPropagation();
 				pendingText = event.data;
 				preview.textContent = pendingText;
-				preview.style.left = textarea.style.left;
-				preview.style.top = textarea.style.top;
-				preview.style.lineHeight = textarea.style.lineHeight;
 			}, capture);
 			// A native end may arrive after the capture overlay has closed.
 			// xterm would otherwise read the new textarea using the old offsets.
@@ -75,18 +271,10 @@ export function createTerminalImeAddon(onShiftEnter) {
 			}, capture);
 			element.addEventListener('compositionstart', event => {
 				if (event.target !== textarea) return;
-				direct = !terminal.options.screenReaderMode && !/Android|iPhone|iPad/.test(textarea.ownerDocument.defaultView.navigator?.userAgent ?? '') && typeof event.data === 'string';
+				direct = isDesktop() && typeof event.data === 'string';
 				if (direct) {
 					event.stopPropagation();
-					if (!preview) {
-						preview = textarea.ownerDocument.createElement('span');
-						preview.style.cssText = 'position:absolute;z-index:2;white-space:pre;pointer-events:none;background:CanvasText;color:Canvas';
-						textarea.parentElement.append(preview);
-					}
-					preview.hidden = false;
-					preview.style.fontFamily = terminal.options.fontFamily;
-					preview.style.fontSize = terminal.options.fontSize + 'px';
-					pendingText = event.data;
+					start(event.data);
 				}
 				compositionStart = textarea.selectionStart;
 				composing = true;
@@ -96,6 +284,7 @@ export function createTerminalImeAddon(onShiftEnter) {
 				if (event.target !== textarea) return;
 				composing = false;
 				awaitingInput = false;
+				clearTimeout(commitTimer);
 				// Schedule this on bubble, after xterm schedules its textarea read.
 				clearTimeout(compositionEndTimer);
 				compositionEndTimer = setTimeout(() => {
@@ -105,24 +294,58 @@ export function createTerminalImeAddon(onShiftEnter) {
 					if (!composing && !terminal.options.screenReaderMode && textarea.value) {
 						textarea.value = '';
 					}
-					const actions = afterComposition;
-					afterComposition = [];
-					for (const action of actions) {
-						action();
-					}
+					flushAfterComposition();
 				}, 0);
 			}, { signal: listeners.signal });
 			element.addEventListener('keydown', event => {
 				if (event.target !== textarea) return;
+				clearTimeout(refocusTimer);
+				if (enterRepost.consume(event)) return;
+				// An ordinary key means the IME has settled. Equal text after it is new.
+				if (event.keyCode !== 229) lateCommit = undefined;
 				clearTimeout(cleanupTimer);
 				cleanupTimer = undefined;
-				committed = undefined;
+				if (onShiftEnter && isShiftEnter(event) && !composing && compositionEndTimer === undefined
+					&& isDesktop() && (event.keyCode === 229 || jamoKeys.length)) {
+					// Without composition events the syllable arrives after this key. Send the
+					// newline after it. Do not cancel key 229: Chrome would drop the syllable.
+					event.stopPropagation();
+					if (event.keyCode === 229) enterRepost.arm();
+					else event.preventDefault();
+					awaitingInput = true;
+					afterComposition.push(onShiftEnter);
+					clearTimeout(commitTimer);
+					commitTimer = setTimeout(() => {
+						setJamoKeys([]);
+						flushAfterComposition();
+					}, nativeCommitTimeout);
+					return;
+				}
 				if (onShiftEnter && isShiftEnter(event)) {
 					event.preventDefault();
 					event.stopPropagation();
 					awaitingInput = false;
+					if (composing) enterRepost.arm();
 					this.runAfterComposition(terminal, onShiftEnter);
 					return;
+				}
+				if (direct && event.keyCode === 229) {
+					// xterm does not know about this composition. Its deferred textarea
+					// diff would send the unfinished syllable (Enter reaches it too).
+					event.stopPropagation();
+					return;
+				}
+				if (!composing && isDesktop()) {
+					const isModifier = /^(Shift|Control|Alt|Meta|CapsLock)/.test(event.code);
+					if (event.keyCode !== 229 && !isModifier) {
+						setJamoKeys([]);
+						// The IME holds no syllable now, so a focus change cannot cut one.
+						if (needsRefocus) scheduleRefocus();
+					} else if (event.keyCode === 229 && !event.ctrlKey && !event.altKey && !event.metaKey) {
+						const jamo = getJamo(event);
+						if (jamo) setJamoKeys([...jamoKeys, jamo]);
+						else if (event.code === 'Backspace') setJamoKeys(jamoKeys.slice(0, -1));
+					}
 				}
 				awaitingInput = event.keyCode === 229 && !event.isComposing && !composing
 					&& compositionEndTimer === undefined && !event.ctrlKey && !event.altKey && !event.metaKey
@@ -133,10 +356,33 @@ export function createTerminalImeAddon(onShiftEnter) {
 					event.stopPropagation();
 				}
 			}, capture);
+			element.addEventListener('keyup', event => {
+				if (isEnter(event)) enterRepost.reset();
+			}, capture);
+			element.addEventListener('keypress', event => {
+				// The same text follows as an input event. If xterm also handles the
+				// keypress, every syllable is sent twice.
+				if (event.target !== textarea || event.charCode < 0x80 || terminal.options.screenReaderMode) return;
+				event.stopPropagation();
+				awaitingInput = !composing;
+				const repeated = lateCommit?.text === String.fromCharCode(event.charCode) && Date.now() - lateCommit.time < 1000;
+				if (!composing && !compositionLost && compositionEndTimer === undefined && !repeated && isDesktop()) {
+					compositionLost = true;
+					needsRefocus = true;
+				}
+			}, capture);
 			element.addEventListener('input', event => {
 				if (event.target !== textarea) return;
-				if (direct || (cleanupTimer !== undefined && event.inputType === 'insertText' && event.data === committed)) {
+				if (event.inputType === 'insertText' && jamoKeys.length) commitJamoKeys(event.data);
+				const repeated = lateCommit && event.inputType === 'insertText' && event.data === lateCommit.text
+					&& Date.now() - lateCommit.time < 1000;
+				if (repeated) lateCommit = undefined;
+				if (direct || repeated) {
 					event.stopPropagation();
+					if (!direct) {
+						textarea.value = '';
+						flushAfterComposition();
+					}
 					return;
 				}
 				if (!terminal.options.screenReaderMode && event.inputType === 'insertText'
@@ -153,13 +399,28 @@ export function createTerminalImeAddon(onShiftEnter) {
 				if (data) {
 					event.stopPropagation();
 					terminal.input(data, true);
+					if (afterComposition.length) {
+						clearTimeout(commitTimer);
+						flushAfterComposition();
+					}
 				}
+			}, capture);
+			element.addEventListener('focus', event => {
+				if (event.target === textarea && refocusing) event.stopPropagation();
 			}, capture);
 			element.addEventListener('blur', event => {
 				if (event.target !== textarea) {
 					return;
 				}
+				if (refocusing) {
+					event.stopPropagation();
+					return;
+				}
+				clearTimeout(refocusTimer);
+				setJamoKeys([]);
+				if (compositionLost) needsRefocus = true;
 				awaitingInput = false;
+				enterRepost.reset();
 				if (direct) {
 					finish(pendingText);
 					return;
@@ -181,172 +442,21 @@ export function createTerminalImeAddon(onShiftEnter) {
 		},
 		dispose() {
 			listeners.abort();
+			globalThis.cancelAnimationFrame?.(frame);
 			preview?.remove();
+			clearTimeout(refocusTimer);
 			clearTimeout(cleanupTimer);
+			clearTimeout(commitTimer);
 			clearTimeout(compositionEndTimer);
 			afterComposition = [];
 		}
 	};
 }
 
-function isShiftEnter(event) {
-	return event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey
-		&& (event.key === 'Enter' || event.code === 'Enter' || event.code === 'NumpadEnter' || event.keyCode === 13);
+export function isEnter(event) {
+	return event.key === 'Enter' || event.code === 'Enter' || event.code === 'NumpadEnter' || event.keyCode === 13;
 }
 
-export function createGhosttyImeAddon(onShiftEnter) {
-	const listeners = new AbortController();
-	let preview;
-	let frame;
-	let composing = false;
-	let pending = '';
-	let renderer;
-	let cursorStyle;
-	let cleanupTimer;
-	function hide() {
-		if (composing) renderer.setCursorStyle(cursorStyle);
-		composing = false;
-		cancelAnimationFrame(frame);
-		preview.hidden = true;
-		pending = '';
-	}
-	return {
-		get composing() {
-			return composing;
-		},
-		activate(terminal) {
-			const { element, textarea } = terminal;
-			renderer = terminal.renderer;
-			const options = { signal: listeners.signal };
-			let awaitingText = false;
-			element.style.position = 'relative';
-			// Keep browser preedit text out of the editable host below the canvas.
-			element.contentEditable = 'false';
-			element.addEventListener('focus', () => textarea.focus({ preventScroll: true }), options);
-			if (document.activeElement === element) textarea.focus({ preventScroll: true });
-			preview = document.createElement('canvas');
-			preview.hidden = true;
-			preview.setAttribute('aria-hidden', 'true');
-			preview.style.cssText = 'position:absolute;pointer-events:none;z-index:1';
-			element.append(preview);
-
-			function draw(text) {
-				pending = text;
-				preview.hidden = !text;
-				if (!text) return;
-				const { fontFamily, fontSize, theme } = terminal.options;
-				const { width, height, baseline } = terminal.renderer.getMetrics();
-				const ratio = window.devicePixelRatio || 1;
-				const context = preview.getContext('2d');
-				const font = fontSize + 'px ' + fontFamily;
-				context.font = font;
-				const size = Math.max(width, Math.ceil(context.measureText(text).width / width) * width);
-				// Korean glyphs can extend beyond the cell measured from Latin M.
-				const padding = Math.ceil(fontSize / 2);
-				const canvasWidth = size + padding * 2;
-				const canvasHeight = height + padding * 2;
-				preview.style.transform = 'translate(-' + padding + 'px, -' + padding + 'px)';
-				preview.width = Math.ceil(canvasWidth * ratio);
-				preview.height = Math.ceil(canvasHeight * ratio);
-				preview.style.width = canvasWidth + 'px';
-				preview.style.height = canvasHeight + 'px';
-				context.scale(ratio, ratio);
-				context.font = font;
-				context.translate(padding, padding);
-				context.fillStyle = theme.foreground;
-				context.fillText(text, 0, baseline);
-				context.fillRect(0, height - 1, size, 1);
-			}
-
-			function position() {
-				const { width, height } = terminal.renderer.getMetrics();
-				const { cursorX, cursorY } = terminal.buffer.active;
-				const left = Math.min(cursorX, terminal.cols - 1) * width + 'px';
-				const top = cursorY * height + 'px';
-				preview.style.left = left;
-				preview.style.top = top;
-				// Anchor the native candidate window to the same cell.
-				textarea.style.position = 'absolute';
-				textarea.style.left = left;
-				textarea.style.top = top;
-				textarea.style.height = height + 'px';
-				if (composing) frame = requestAnimationFrame(position);
-			}
-			// Wait for the browser to distinguish typed letters from an IME sequence.
-			// Ghostty otherwise sends the physical key before compositionstart.
-			textarea.addEventListener('beforeinput', event => {
-				if (!awaitingText || composing || event.isComposing || event.inputType !== 'insertText' || !event.data) return;
-				awaitingText = false;
-				event.preventDefault();
-				terminal.input(event.data, true);
-			}, options);
-			element.addEventListener('keydown', event => {
-				awaitingText = false;
-				if (event.target === textarea && !event.ctrlKey && !event.altKey && !event.metaKey
-					&& !event.isComposing && !composing && event.key.length === 1) {
-					awaitingText = true;
-					event.stopPropagation();
-					return;
-				}
-				if (isShiftEnter(event)) {
-					event.preventDefault();
-					event.stopImmediatePropagation();
-					if (composing || event.isComposing) {
-						textarea.blur();
-						textarea.focus({ preventScroll: true });
-					}
-					onShiftEnter();
-				} else if (!composing && event.keyCode === 229) {
-					position();
-				}
-			}, { ...options, capture: true });
-			element.addEventListener('compositionstart', event => {
-				hide();
-				clearTimeout(cleanupTimer);
-				awaitingText = false;
-				cursorStyle = terminal.options.cursorStyle;
-				renderer.setCursorStyle('underline');
-				composing = true;
-				draw(event.data);
-				position();
-			}, options);
-			element.addEventListener('compositionupdate', event => {
-				if (composing) draw(event.data);
-			}, options);
-			// Capture tools can interrupt the native IME without ending Ghostty's
-			// composition. Close it once and suppress a late native commit.
-			element.addEventListener('compositionend', event => {
-				if (!composing) event.stopPropagation();
-				hide();
-				clearTimeout(cleanupTimer);
-				cleanupTimer = setTimeout(() => {
-					if (!composing && textarea.selectionStart === textarea.selectionEnd) textarea.value = '';
-				}, 0);
-			}, { ...options, capture: true });
-			function finishComposition() {
-				if (composing) {
-					textarea.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: pending }));
-				}
-			}
-			textarea.addEventListener('blur', finishComposition, options);
-			let restoreFocus = false;
-			window.addEventListener('blur', () => {
-				restoreFocus = document.activeElement === textarea;
-				awaitingText = false;
-				finishComposition();
-			}, options);
-			window.addEventListener('focus', () => {
-				if (restoreFocus && document.activeElement === document.body && element.getClientRects().length) {
-					textarea.focus({ preventScroll: true });
-				}
-				restoreFocus = false;
-			}, options);
-		},
-		dispose() {
-			listeners.abort();
-			clearTimeout(cleanupTimer);
-			hide();
-			preview.remove();
-		}
-	};
+export function isShiftEnter(event) {
+	return event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey && isEnter(event);
 }

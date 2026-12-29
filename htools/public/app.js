@@ -27,12 +27,15 @@ import {
 	findTablesNeedingColumns,
 	getSqlSuggestions
 } from './sqlAutocomplete.js?v=27';
-import { createGhosttyImeAddon, createTerminalImeAddon } from './terminalIme.js?v=40';
+import { createTerminalImeAddon } from './terminalIme.js?v=47';
 
+// xterm.js is the default. Ghostty Web is isolated behind ?terminal=ghostty.
 let ghostty;
-if (new URLSearchParams(location.search).get('terminal') !== 'xterm') {
+let createGhosttyImeAddon;
+if (new URLSearchParams(location.search).get('terminal') === 'ghostty') {
 	try {
 		const engine = await import('/vendor/ghostty/ghostty-web.js?v=0.4.0');
+		({ createGhosttyImeAddon } = await import('./terminalImeGhostty.js?v=47'));
 		await engine.init();
 		ghostty = engine;
 	} catch (error) {
@@ -4400,7 +4403,9 @@ function ensureTerminalInstanceForTab(tab) {
 		fontWeightBold: 'bold',
 		minimumContrastRatio: terminalPrefs.minimumContrastRatio,
 		scrollback: 50000,
-		vtExtensions: { kittyKeyboard: true },
+		// Codex requests key release events through this protocol, which puts escape
+		// sequences between Korean syllables in xterm.js. Shift+Enter does not need it.
+		vtExtensions: { kittyKeyboard: Boolean(ghostty) },
 		theme
 	});
 	const fitAddon = FitAddonCtor ? new FitAddonCtor() : null;
@@ -4477,7 +4482,7 @@ function ensureTerminalInstanceForTab(tab) {
 	// Ghostty treats true as handled and prevents default, including native paste.
 	if (ghostty) {
 		container.addEventListener('keydown', event => {
-			if (!event.isComposing && !allowTerminalKey(event)) event.stopImmediatePropagation();
+			if (!ime.composing && !event.isComposing && !allowTerminalKey(event)) event.stopImmediatePropagation();
 		}, true);
 	} else {
 		term.attachCustomKeyEventHandler(allowTerminalKey);
@@ -4677,6 +4682,9 @@ function mountActiveTabInPaneElement(pane, paneEl) {
 		if (!tab.opened) {
 			tab.term.open(tab.container);
 			tab.term.loadAddon(tab.terminalImeAddon);
+			if (!ghostty && params.get('imeDebug') === '1') {
+				void import('./imeDebug.js?v=47').then(({ showImeEvents }) => showImeEvents(tab.term, tab.container));
+			}
 			tab.opened = true;
 			for (const chunk of tab.pendingOutput ?? []) tab.term.write(chunk);
 			tab.pendingOutput = undefined;

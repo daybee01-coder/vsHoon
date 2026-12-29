@@ -1,10 +1,10 @@
-const CACHE_NAME = 'htools-shell-v47';
+const CACHE_NAME = 'htools-shell-v54';
 const APP_SHELL = [
 	'/',
 	'/index.html',
 	'/styles.css',
-	'/app.js?v=40',
-	'/terminalIme.js?v=40',
+	'/app.js?v=47',
+	'/terminalIme.js?v=47',
 	'/vsshWorkspace.js',
 	'/sqlAutocomplete.js',
 	'/manifest.webmanifest',
@@ -18,7 +18,6 @@ const APP_SHELL = [
 	'/icons/vsmm.svg',
 	'/icons/vssh.svg',
 	'/icons/dbconn.svg',
-	'/vendor/ghostty/ghostty-web.js?v=0.4.0',
 	'/vendor/xterm/xterm.css',
 	'/vendor/xterm/xterm.js',
 	'/vendor/xterm/addon-fit.js',

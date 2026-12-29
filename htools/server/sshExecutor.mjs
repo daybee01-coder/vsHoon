@@ -265,8 +265,8 @@ export function createPersistentSshEntry(terminalId, session, onDestroy) {
 				return;
 			}
 			entry.stream = sh;
-			sh.on('data', chunk => entry.pushOutput(chunk.toString('utf8')));
-			sh.stderr?.on('data', chunk => entry.pushOutput(chunk.toString('utf8')));
+			sh.setEncoding('utf8').on('data', entry.pushOutput);
+			sh.stderr?.setEncoding('utf8').on('data', entry.pushOutput);
 			sh.on('close', () => {
 				entry.setStatus('disconnected', '원격 셸이 종료되었습니다.');
 				entry.destroy();
