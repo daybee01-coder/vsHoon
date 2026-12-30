@@ -554,6 +554,11 @@
 							<div id="settings-sql-list" class="sql-manage-list"></div>
 						</div>
 						<div class="card">
+							<h3>터미널 마우스</h3>
+							<p class="muted">끄면(기본값) 터미널에서 드래그한 글자가 항상 바로 복사됩니다. 켜면 tmux, vim, Claude Code 같은 프로그램이 마우스를 사용하며, 이때는 <code>Shift</code>+드래그로 복사합니다. 켠 뒤에는 실행 중인 프로그램을 다시 시작해야 할 수 있습니다.</p>
+							<label class="option-toggle"><input id="settings-mouse-reporting" type="checkbox"> 원격 프로그램의 마우스 사용 허용</label>
+						</div>
+						<div class="card">
 							<h3>vs Hoon VSMM 연동 토큰</h3>
 							<p class="muted">vs Hoon 설정의 <code>vshoon.vsmm.htools.apiToken</code>에 붙여넣으면 원격 서버에서도 안전하게 VSMM 메모를 동기화할 수 있습니다.</p>
 							<div class="token-row">
@@ -671,6 +676,6 @@
 	<script src="/vendor/xterm/xterm.js"></script>
 	<script src="/vendor/xterm/addon-fit.js"></script>
 	<script src="/vendor/blocknote/vsmm-blocknote.js"></script>
-	<script type="module" src="/app.js?v=47"></script>
+	<script type="module" src="/app.js?v=48"></script>
 </body>
 </html>

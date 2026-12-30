@@ -4,6 +4,7 @@ import {
 	addTabToPane,
 	buildClipboardImageFileName,
 	computeDropZone,
+	createMouseReportingFilter,
 	disableAllBroadcastTabs,
 	disableBroadcastTab,
 	enableAllBroadcastTabs,
@@ -161,4 +162,17 @@ test('clipboard image paste helpers format filenames, guard Excel text+image cop
 		'/tmp/htools-clip-20261223-091530-ab12.png'
 	);
 	assert.equal(formatTerminalPastePayload('line1\nline2', false), 'line1\rline2');
+});
+
+test('mouse reporting filter keeps other modes and handles split sequences', () => {
+	const run = (...chunks) => {
+		const filter = createMouseReportingFilter();
+		return chunks.map(filter).join('');
+	};
+	assert.deepEqual([
+		run('a\x1b[?1000h\x1b[?1002;1006hb\x1b[?1003l'),
+		run('\x1b[?1049;1002;2004h'),
+		run('a\x1b', '[?10', '02hb'),
+		run('\x1b', '[31m한\x1b[?25', 'l')
+	], ['ab', '\x1b[?1049;2004h', 'ab', '\x1b[31m한\x1b[?25l']);
 });

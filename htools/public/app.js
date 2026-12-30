@@ -4,6 +4,8 @@ import {
 	addTabToPane,
 	buildClipboardImageFileName,
 	computeDropZone,
+	createMouseReportingFilter,
+	DISABLE_MOUSE_MODES,
 	disableAllBroadcastTabs,
 	disableBroadcastTab,
 	enableAllBroadcastTabs,
@@ -20,14 +22,14 @@ import {
 	shouldTreatAsImagePaste,
 	splitPaneWithTab,
 	toggleBroadcastShiftClick
-} from './vsshWorkspace.js?v=27';
+} from './vsshWorkspace.js?v=28';
 import {
 	analyzeSqlContext,
 	extractCurrentStatement,
 	findTablesNeedingColumns,
 	getSqlSuggestions
 } from './sqlAutocomplete.js?v=27';
-import { createTerminalImeAddon } from './terminalIme.js?v=47';
+import { createTerminalImeAddon } from './terminalIme.js?v=48';
 
 // xterm.js is the default. Ghostty Web is isolated behind ?terminal=ghostty.
 let ghostty;
@@ -35,7 +37,7 @@ let createGhosttyImeAddon;
 if (new URLSearchParams(location.search).get('terminal') === 'ghostty') {
 	try {
 		const engine = await import('/vendor/ghostty/ghostty-web.js?v=0.4.0');
-		({ createGhosttyImeAddon } = await import('./terminalImeGhostty.js?v=47'));
+		({ createGhosttyImeAddon } = await import('./terminalImeGhostty.js?v=48'));
 		await engine.init();
 		ghostty = engine;
 	} catch (error) {
@@ -103,7 +105,8 @@ const terminalPrefs = {
 	fontFamily: 'Consolas, "Courier New", monospace',
 	fontSize: 14,
 	lineHeight: 1.0,
-	minimumContrastRatio: 4.5
+	minimumContrastRatio: 4.5,
+	mouseReporting: localStorage.getItem('htools.vssh.mouseReporting') === '1'
 };
 
 const TEMPLATE_TARGETS = {
@@ -4526,10 +4529,13 @@ function attachSshWebSocketEvents(tab, ws) {
 		let msg;
 		try { msg = JSON.parse(event.data); } catch { return; }
 		if (msg.type === 'output' && tab.term) {
+			// Programs such as tmux and Claude Code request mouse reporting, which stops drag selection.
+			tab.mouseFilter ??= createMouseReportingFilter();
+			const data = terminalPrefs.mouseReporting ? msg.data : tab.mouseFilter(msg.data);
 			if (ghostty && !tab.opened) {
-				(tab.pendingOutput ??= []).push(msg.data);
+				(tab.pendingOutput ??= []).push(data);
 			} else {
-				tab.term.write(msg.data);
+				tab.term.write(data);
 			}
 		} else if (msg.type === 'status') {
 			tab.status = msg.message || msg.state;
@@ -4683,7 +4689,7 @@ function mountActiveTabInPaneElement(pane, paneEl) {
 			tab.term.open(tab.container);
 			tab.term.loadAddon(tab.terminalImeAddon);
 			if (!ghostty && params.get('imeDebug') === '1') {
-				void import('./imeDebug.js?v=47').then(({ showImeEvents }) => showImeEvents(tab.term, tab.container));
+				void import('./imeDebug.js?v=48').then(({ showImeEvents }) => showImeEvents(tab.term, tab.container));
 			}
 			tab.opened = true;
 			for (const chunk of tab.pendingOutput ?? []) tab.term.write(chunk);
@@ -9657,6 +9663,16 @@ function wireEvents() {
 			toast('마스터 암호를 변경하고 암호화 파일을 다시 저장했습니다.');
 		} catch (err) {
 			toast(err.message);
+		}
+	});
+	const mouseReportingInput = qs('#settings-mouse-reporting');
+	mouseReportingInput.checked = terminalPrefs.mouseReporting;
+	mouseReportingInput.addEventListener('change', () => {
+		terminalPrefs.mouseReporting = mouseReportingInput.checked;
+		localStorage.setItem('htools.vssh.mouseReporting', mouseReportingInput.checked ? '1' : '0');
+		for (const tab of state.vssh.tabs) {
+			tab.mouseFilter = undefined;
+			if (!terminalPrefs.mouseReporting) tab.term?.write(DISABLE_MOUSE_MODES);
 		}
 	});
 	qs('#btn-bridge-download').addEventListener('click', downloadLocalBridgeAgent);

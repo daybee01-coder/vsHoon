@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 // Kept for comparison only. Loaded when the page is opened with ?terminal=ghostty.
-import { createEnterRepostFilter, isEnter, isShiftEnter, nativeCommitTimeout } from './terminalIme.js?v=47';
+import { createEnterRepostFilter, isEnter, isShiftEnter, nativeCommitTimeout } from './terminalIme.js?v=48';
 
 export function createGhosttyImeAddon(onShiftEnter) {
 	const listeners = new AbortController();

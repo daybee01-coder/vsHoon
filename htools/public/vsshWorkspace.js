@@ -333,3 +333,27 @@ export function formatTerminalPastePayload(text, bracketedPasteMode = false) {
 	const normalized = String(text ?? '').replace(/\r?\n/g, '\r');
 	return bracketedPasteMode ? `\x1b[200~${normalized}\x1b[201~` : normalized;
 }
+
+const MOUSE_MODES = new Set(['9', '1000', '1001', '1002', '1003', '1005', '1006', '1015', '1016']);
+
+/** Turns off every mouse reporting mode and encoding that a program may have set. */
+export const DISABLE_MOUSE_MODES = `\x1b[?${[...MOUSE_MODES].join(';')}l`;
+
+/**
+ * Removes requests for mouse reporting from terminal output, so that a drag always selects text.
+ * Other modes in the same sequence are kept. A sequence split across chunks is held until it is complete.
+ */
+export function createMouseReportingFilter() {
+	let pending = '';
+	return data => {
+		let text = pending + data;
+		pending = /\x1b(?:\[(?:\?[\d;]*)?)?$/.exec(text)?.[0] ?? '';
+		text = text.slice(0, text.length - pending.length);
+		return text.replace(/\x1b\[\?(?<modes>[\d;]*)(?<final>[hl])/g, (sequence, params, final) => {
+			const modes = params.split(';');
+			const kept = modes.filter(mode => !MOUSE_MODES.has(mode));
+			if (kept.length === modes.length) return sequence;
+			return kept.length ? `\x1b[?${kept.join(';')}${final}` : '';
+		});
+	};
+}

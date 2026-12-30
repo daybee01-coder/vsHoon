@@ -17,7 +17,8 @@ test('xterm.js Korean input in Chrome', async t => {
 	const files = new Map([
 		['/xterm.js', '../node_modules/@xterm/xterm/lib/xterm.js'],
 		['/xterm.css', '../node_modules/@xterm/xterm/css/xterm.css'],
-		['/terminalIme.js', '../public/terminalIme.js']
+		['/terminalIme.js', '../public/terminalIme.js'],
+		['/vsshWorkspace.js', '../public/vsshWorkspace.js']
 	]);
 	await page.route('http://localhost/**', route => {
 		const path = new URL(route.request().url()).pathname;
@@ -235,6 +236,35 @@ test('xterm.js Korean input in Chrome', async t => {
 				assert.equal(await read(), '한\n글', `late=${late} reposted=${reposted}`);
 			}
 		}
+	});
+
+	await t.test('a drag selects text after a program requests mouse reporting', async () => {
+		const drag = async () => {
+			const box = await page.locator('.xterm-screen').boundingBox();
+			await page.mouse.move(box.x + 1, box.y + 5);
+			await page.mouse.down();
+			await page.mouse.move(box.x + box.width / 2, box.y + 5, { steps: 5 });
+			await page.mouse.up();
+			return page.evaluate(() => {
+				const selection = window.term.getSelection().trim();
+				window.term.clearSelection();
+				return selection;
+			});
+		};
+		const write = filtered => page.evaluate(async filtered => {
+			const { createMouseReportingFilter } = await import('/vsshWorkspace.js');
+			const data = '\x1b[2J\x1b[Hcopy me\x1b[?1002h\x1b[?1006h';
+			await new Promise(resolve => window.term.write(filtered ? createMouseReportingFilter()(data) : data, resolve));
+		}, filtered);
+		await write(true);
+		const filtered = await drag();
+		await write(false);
+		const unfiltered = await drag();
+		const disabled = await page.evaluate(async () => {
+			const { DISABLE_MOUSE_MODES } = await import('/vsshWorkspace.js');
+			await new Promise(resolve => window.term.write(DISABLE_MOUSE_MODES, resolve));
+		}).then(drag);
+		assert.deepEqual([filtered, unfiltered, disabled], ['copy me', '', 'copy me']);
 	});
 	assert.deepEqual(errors, []);
 });

@@ -1,11 +1,11 @@
-const CACHE_NAME = 'htools-shell-v54';
+const CACHE_NAME = 'htools-shell-v55';
 const APP_SHELL = [
 	'/',
 	'/index.html',
 	'/styles.css',
-	'/app.js?v=47',
-	'/terminalIme.js?v=47',
-	'/vsshWorkspace.js',
+	'/app.js?v=48',
+	'/terminalIme.js?v=48',
+	'/vsshWorkspace.js?v=28',
 	'/sqlAutocomplete.js',
 	'/manifest.webmanifest',
 	'/favicon.ico',
