@@ -2,7 +2,7 @@
 
 VShoon은 Code - OSS를 기반으로 하며 VS Code의 핵심 기능을 유지하면서 제품 수준의 UI 확장 기능과 콤팩트한 프로젝트 시작 화면을 추가하는 포크다.
 
-이 문서는 VShoon 전용 지침이다. 작업 전 반드시 upstream 지침인 [.github/copilot-instructions.md](.github/copilot-instructions.md)도 읽고 함께 준수한다. 두 문서가 충돌하면 사용자 요구사항과 VShoon 제품 원칙을 우선하되, upstream의 코드 품질·계층·검증 규칙은 가능한 한 그대로 지킨다.
+이 문서는 VShoon 전용 지침이다. 작업 전 반드시 upstream 지침인 [.core/.github/copilot-instructions.md](.core/.github/copilot-instructions.md)도 읽고 함께 준수한다. 두 문서가 충돌하면 사용자 요구사항과 VShoon 제품 원칙을 우선하되, upstream의 코드 품질·계층·검증 규칙은 가능한 한 그대로 지킨다.
 
 ## 1. 필수 요구사항
 
