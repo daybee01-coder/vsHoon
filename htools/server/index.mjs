@@ -419,6 +419,27 @@ export function createHtoolsServer(options = {}) {
 					sendJson(res, 200, data);
 					return;
 				}
+				if (pathname === '/api/vsmm/reminders') {
+					if (req.method === 'GET') {
+						sendJson(res, 200, await vsmm.getReminders());
+						return;
+					}
+					if (req.method === 'PUT') {
+						const { uid, dueAt, reminderId } = await readJsonBody(req, 1024);
+						await vsmm.setReminder(uid, dueAt, reminderId);
+						sendJson(res, 200, { dueAt });
+						return;
+					}
+				}
+				if (req.method === 'POST' && pathname === '/api/vsmm/reminders/snooze') {
+					const { uid, reminderId } = await readJsonBody(req, 1024);
+					sendJson(res, 200, { snoozedUntil: await vsmm.snoozeReminder(uid, reminderId) });
+					return;
+				}
+				if (req.method === 'POST' && pathname === '/api/vsmm/reminders/due') {
+					sendJson(res, 200, { notifications: await vsmm.claimDueReminders() });
+					return;
+				}
 				if (req.method === 'GET' && pathname === '/api/vsmm/note') {
 					const id = url.searchParams.get('id') || '';
 					const note = await vsmm.getNote(id);
@@ -459,6 +480,11 @@ export function createHtoolsServer(options = {}) {
 					const body = await readJsonBody(req);
 					const result = await vsmm.setFavorites(Array.isArray(body.ids) ? body.ids : [], Boolean(body.pinned));
 					sendJson(res, 200, result);
+					return;
+				}
+				if (req.method === 'POST' && pathname === '/api/vsmm/notes/favorite/move') {
+					const body = await readJsonBody(req);
+					sendJson(res, 200, await vsmm.moveFavorite(body.id, body.beforeId ?? null));
 					return;
 				}
 				if (req.method === 'POST' && pathname === '/api/vsmm/notes/delete') {

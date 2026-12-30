@@ -1,6 +1,7 @@
 import { imageOptions } from '../../extensions/vshoon-vsmm/webview/images';
 import { imageInsertion, imageMenuItems } from '../../extensions/vshoon-vsmm/webview/insertImage';
-import { useImageSizing, ImageToolbar, type PartialBlock } from '../../extensions/vshoon-vsmm/webview/inlineImage';
+import { useImageSizing, ImageToolbar, type ImageEditor, type PartialBlock } from '../../extensions/vshoon-vsmm/webview/inlineImage';
+import { BlockNoteSchema, defaultInlineContentSpecs, insertOrUpdateBlockForSlashMenu } from '@blocknote/core';
 import { ko } from '@blocknote/core/locales';
 import { BlockNoteView } from '@blocknote/mantine';
 import {
@@ -9,14 +10,23 @@ import {
 	useCreateBlockNote,
 	type DefaultReactSuggestionItem
 } from '@blocknote/react';
-import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
+import { BellIcon, createReminderInlineContent, legacyReminderId, ReminderFormattingToolbar, reminderHref, reminderLink, type ReminderActions } from './vsmmReminder';
 import '@blocknote/mantine/style.css';
 
 const imageLabels = {
 	size: '이미지 크기', width: '너비 (px)', height: '높이 (px)', original: '원본 크기', ratio: '원본 비율 유지', apply: '적용', cancel: '취소',
 	inline: '글자처럼 취급', block: '독립 블록', insert: '인라인 이미지', smaller: '이미지 축소', larger: '이미지 확대'
 };
+
+function newReminderId(): string {
+	return Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+function reminderInline(reminderId = newReminderId()) {
+	return { type: 'vsmmReminder', props: { reminderId } } as const;
+}
 
 interface NotePayload {
 	id: string;
@@ -35,6 +45,7 @@ interface MountCallbacks {
 	onOpenNoteLink?: (uid: string) => void;
 	onOpenExternal?: (url: string) => void;
 	onFocusRename?: () => void;
+	reminder: ReminderActions;
 }
 
 interface EditorHandle {
@@ -46,12 +57,32 @@ interface EditorHandle {
 	setTheme: (isLight: boolean) => void;
 }
 
+function restoreReminderLink(value: unknown): unknown {
+	if (value && typeof value === 'object' && 'type' in value && value.type === 'link'
+		&& 'href' in value && typeof value.href === 'string') {
+		if (value.href === reminderLink) {
+			return reminderInline(legacyReminderId);
+		}
+		const id = value.href.slice(reminderLink.length + 1);
+		if (value.href.startsWith(`${reminderLink}/`) && /^[a-f0-9]{32}$/.test(id)) {
+			return reminderInline(id);
+		}
+	}
+	return value;
+}
+
+/** Keeps the reminder before the note text, so it reads as icon, text, date. */
+function placeRemindersFirst<T>(content: T[]): T[] {
+	const isReminder = (item: T) => !!item && typeof item === 'object' && 'type' in item && item.type === 'vsmmReminder';
+	return [...content.filter(isReminder), ...content.filter(item => !isReminder(item))];
+}
+
 function readVsmmBlocks(raw: string): PartialBlock[] {
 	const trimmed = raw.trim();
 	if (!trimmed) {
 		return [{ type: 'paragraph' }];
 	}
-	const parsed = JSON.parse(trimmed) as { version?: number; blocks?: PartialBlock[] };
+	const parsed = JSON.parse(trimmed, (_key, value) => restoreReminderLink(value)) as { version?: number; blocks?: PartialBlock[] };
 	if (parsed && Array.isArray(parsed.blocks) && parsed.blocks.length > 0) {
 		return parsed.blocks;
 	}
@@ -59,7 +90,10 @@ function readVsmmBlocks(raw: string): PartialBlock[] {
 }
 
 function writeVsmmBlocks(blocks: unknown[]): string {
-	return `${JSON.stringify({ version: 1, blocks }, null, '\t')}\n`;
+	// A standard link keeps the note readable in other VSMM editors.
+	return `${JSON.stringify({ version: 1, blocks }, (_key, value) => value?.type === 'vsmmReminder' ? {
+		type: 'link', href: reminderHref(value.props.reminderId), content: [{ type: 'text', text: '알림', styles: {} }]
+	} : value, '\t')}\n`;
 }
 
 function filterMenuItems(items: DefaultReactSuggestionItem[], query: string): DefaultReactSuggestionItem[] {
@@ -151,48 +185,117 @@ const interactiveSelector = [
 const VsmmBlockNoteComponent = forwardRef<EditorHandle, { callbacks: MountCallbacks; initialLight: boolean }>(
 	function VsmmBlockNoteComponent({ callbacks, initialLight }, ref) {
 		const { schema, dialog, showSize } = useImageSizing(imageLabels);
+		const editorSchema = useMemo(() => BlockNoteSchema.create({
+			inlineContentSpecs: { ...defaultInlineContentSpecs, ...schema.inlineContentSpecs, vsmmReminder: createReminderInlineContent(callbacks.reminder) }
+		}), [schema, callbacks.reminder]);
 		const [isLight, setIsLight] = useState(initialLight);
 		const containerRef = useRef<HTMLDivElement | null>(null);
 		const metaRef = useRef<{
 			noteId: string;
+			loadedNote?: NotePayload;
 			name: string;
 			legacyMarkdown: boolean;
 			loading: boolean;
 			serialized: string;
 			crlf: boolean;
+			reminderIds: Set<string>;
 		}>({
 			noteId: '',
 			name: '',
 			legacyMarkdown: false,
 			loading: false,
 			serialized: '',
-			crlf: false
+			crlf: false,
+			reminderIds: new Set()
 		});
 
 		const editor = useCreateBlockNote({
-			schema,
+			schema: editorSchema,
 			dictionary: ko,
 			...imageOptions(callbacks.saveImage, callbacks.readImage, callbacks.imageError),
 			...imageInsertion(() => !metaRef.current.legacyMarkdown, callbacks.imageError)
 		});
+		// The shared image controls use the default blocks and inline images from this schema.
+		const imageEditor = editor as unknown as ImageEditor;
+		type EditorBlock = typeof editorSchema.PartialBlock;
+
+		function restoreReminders(blocks: EditorBlock[]): EditorBlock[] {
+			return blocks.map(block => {
+				const children = block.children && restoreReminders(block.children);
+				const content = 'content' in block ? block.content : undefined;
+				if (Array.isArray(content)) {
+					return { ...block, children, content: placeRemindersFirst(content.map(restoreReminderLink)) } as EditorBlock;
+				}
+				return { ...block, children };
+			});
+		}
+
+		function hasReminder(block: typeof editorSchema.Block) {
+			return Array.isArray(block.content) && block.content.some(item => item.type === 'vsmmReminder');
+		}
+
+		function collectReminderIds() {
+			const ids = new Set<string>();
+			const duplicates: [number, string][] = [];
+			editor.prosemirrorState.doc.descendants((node, position) => {
+				if (node.type.name !== 'vsmmReminder') return;
+				let id = node.attrs.reminderId as string;
+				if (ids.has(id)) {
+					id = newReminderId();
+					duplicates.push([position, id]);
+				}
+				ids.add(id);
+			});
+			if (duplicates.length) {
+				const loading = metaRef.current.loading;
+				metaRef.current.loading = true;
+				try {
+					editor.transact(tr => {
+						tr.setMeta('addToHistory', false);
+						for (const [position, id] of duplicates) {
+							tr.setNodeAttribute(position, 'reminderId', id);
+						}
+					});
+				} finally {
+					metaRef.current.loading = loading;
+				}
+			}
+			return ids;
+		}
+
+		function focusReminderCalendar(id: string) {
+			requestAnimationFrame(() => {
+				containerRef.current?.querySelector<HTMLButtonElement>(`[data-id="${CSS.escape(id)}"] .vsmm-reminder-calendar`)?.focus();
+			});
+		}
+
+		function convertToReminder(id: string) {
+			const target = editor.getBlock(id);
+			if (!target || !Array.isArray(target.content)) return;
+			if (!hasReminder(target)) {
+				editor.updateBlock(target.id, { type: 'paragraph', content: [reminderInline(), ...target.content] });
+			}
+			focusReminderCalendar(target.id);
+		}
 
 		function serializeCurrent(): string {
 			const value = metaRef.current.legacyMarkdown
 				? editor.blocksToMarkdownLossy()
-				: writeVsmmBlocks(editor.document as unknown[]);
+				: writeVsmmBlocks(editor.document);
 			return metaRef.current.crlf ? value.replace(/\r?\n/g, '\r\n') : value;
 		}
 
 		useImperativeHandle(ref, () => ({
 			loadNote(note: NotePayload) {
 				const legacyMarkdown = note.extension.toLowerCase() !== '.vsmm';
+				metaRef.current.loadedNote = note;
 				metaRef.current.noteId = note.id;
 				metaRef.current.name = note.name;
 				metaRef.current.legacyMarkdown = legacyMarkdown;
 				metaRef.current.crlf = note.content.includes('\r\n');
 				metaRef.current.loading = true;
 				try {
-					let blocks: PartialBlock[];
+					let blocks: EditorBlock[];
 					if (legacyMarkdown) {
 						blocks = editor.tryParseMarkdownToBlocks(note.content || '');
 					} else {
@@ -202,10 +305,24 @@ const VsmmBlockNoteComponent = forwardRef<EditorHandle, { callbacks: MountCallba
 							blocks = editor.tryParseMarkdownToBlocks(note.content || '');
 						}
 					}
-					editor.replaceBlocks(editor.document, blocks.length ? blocks : [{ type: 'paragraph' }]);
+					editor.replaceBlocks(editor.document, blocks.length ? restoreReminders(blocks) : [{ type: 'paragraph' }]);
+					metaRef.current.reminderIds = collectReminderIds();
 					metaRef.current.serialized = serializeCurrent();
 				} finally {
 					metaRef.current.loading = false;
+				}
+				if (!metaRef.current.reminderIds.has(legacyReminderId)) {
+					void callbacks.reminder.read(legacyReminderId).then(dueAt => {
+						if (dueAt !== null && metaRef.current.loadedNote === note && containerRef.current?.isConnected && !metaRef.current.reminderIds.has(legacyReminderId)) {
+							const paragraph = editor.document.find(block => block.type === 'paragraph' && !hasReminder(block));
+							const marker = reminderInline(legacyReminderId);
+							if (paragraph?.type === 'paragraph') {
+								editor.updateBlock(paragraph, { content: [marker, ...paragraph.content] });
+							} else {
+								editor.insertBlocks([{ type: 'paragraph', content: [marker] }], editor.document[0], 'after');
+							}
+						}
+					}, callbacks.reminder.reportError);
 				}
 			},
 			getSerializedContent() {
@@ -228,6 +345,13 @@ const VsmmBlockNoteComponent = forwardRef<EditorHandle, { callbacks: MountCallba
 
 		function handleChange() {
 			if (metaRef.current.loading || !metaRef.current.noteId) return;
+			const previousIds = metaRef.current.reminderIds;
+			metaRef.current.reminderIds = collectReminderIds();
+			for (const id of previousIds) {
+				if (!metaRef.current.reminderIds.has(id)) {
+					void callbacks.reminder.save(id, null).catch(callbacks.reminder.reportError);
+				}
+			}
 			const next = serializeCurrent();
 			if (next !== metaRef.current.serialized) {
 				metaRef.current.serialized = next;
@@ -236,6 +360,24 @@ const VsmmBlockNoteComponent = forwardRef<EditorHandle, { callbacks: MountCallba
 		}
 
 		async function getSlashMenuItems(query: string): Promise<DefaultReactSuggestionItem[]> {
+			const reminderItem: DefaultReactSuggestionItem = {
+				title: '알림',
+				subtext: '메모에 알림 날짜와 시간 추가',
+				group: 'VSMM',
+				aliases: ['reminder', 'schedule', '알림', '예약'],
+				icon: <BellIcon />,
+				onItemClick: () => {
+					const current = editor.getTextCursorPosition().block;
+					if (hasReminder(current)) {
+						focusReminderCalendar(current.id);
+						return;
+					}
+					const paragraph = current.type === 'paragraph' ? current : insertOrUpdateBlockForSlashMenu(editor, { type: 'paragraph' });
+					const text = Array.isArray(paragraph.content) ? paragraph.content : [];
+					editor.updateBlock(paragraph.id, { type: 'paragraph', content: [reminderInline(), ...text] });
+					editor.setTextCursorPosition(paragraph.id, 'end');
+				}
+			};
 			const noteLinkItem: DefaultReactSuggestionItem = {
 				title: '노트 링크',
 				subtext: '다른 메모로 이동하는 링크 삽입',
@@ -245,8 +387,8 @@ const VsmmBlockNoteComponent = forwardRef<EditorHandle, { callbacks: MountCallba
 				icon: <LinkIcon />,
 				onItemClick: () => callbacks.onPickNoteLink?.()
 			};
-			const defaults = imageMenuItems(editor, !metaRef.current.legacyMarkdown, '이미지 블록', callbacks.imageError);
-			return filterMenuItems([noteLinkItem, ...defaults], query);
+			const defaults = imageMenuItems(imageEditor, !metaRef.current.legacyMarkdown, '이미지 블록', callbacks.imageError);
+			return filterMenuItems([reminderItem, noteLinkItem, ...defaults], query);
 		}
 
 		useEffect(() => {
@@ -369,7 +511,9 @@ const VsmmBlockNoteComponent = forwardRef<EditorHandle, { callbacks: MountCallba
 					formattingToolbar={false} slashMenu={false}
 				>
 					{dialog}
-					<FormattingToolbarController formattingToolbar={() => <ImageToolbar editor={editor} showSize={showSize} labels={metaRef.current.legacyMarkdown ? undefined : imageLabels} />} />
+					<FormattingToolbarController formattingToolbar={() => <ReminderFormattingToolbar onReminder={convertToReminder}>
+						<ImageToolbar editor={imageEditor} showSize={showSize} labels={metaRef.current.legacyMarkdown ? undefined : imageLabels} />
+					</ReminderFormattingToolbar>} />
 					<SuggestionMenuController triggerCharacter="/" getItems={getSlashMenuItems} />
 				</BlockNoteView>
 			</div>

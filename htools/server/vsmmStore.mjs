@@ -7,6 +7,9 @@ export const PAGE_EXTENSION = '.vsmm';
 export const LEGACY_PAGE_EXTENSION = '.vsmm.md';
 export const TEXT_PAGE_EXTENSION = '.txt';
 export const META_FILE_NAME = '.vsmm-meta.json';
+const REMINDERS_FILE_NAME = '.vsmm-reminders.json';
+const REMINDER_LINK = '#vsmm-reminder';
+const REMINDER_SNOOZE_MS = 60 * 60 * 1000;
 
 const NOTE_FILE_PREFIX_RE = /^(?<prefix>vsmm_[0-9a-f]{8}__)(?<rest>.+)$/i;
 const NOTE_SUFFIX_RE = /(?:\.vsmm\.md|\.vsmm|\.md|\.txt)$/i;
@@ -170,6 +173,27 @@ export function newPage(title) {
 		{ type: 'heading', props: { level: 1 }, content: [{ type: 'text', text: title, styles: {} }] },
 		{ type: 'paragraph', content: [] }
 	]);
+}
+
+/** Returns the text written next to a reminder, or an empty string when the reminder is not in the blocks. */
+function reminderText(blocks, reminderId) {
+	const href = reminderId === 'legacy' ? REMINDER_LINK : `${REMINDER_LINK}/${reminderId}`;
+	const isReminder = item => item?.type === 'link' && item.href === href;
+	for (const block of blocks) {
+		if (Array.isArray(block?.content) && block.content.some(isReminder)) {
+			return inlinePlainText(block.content.filter(item => !isReminder(item))).trim();
+		}
+		const nested = Array.isArray(block?.children) ? reminderText(block.children, reminderId) : '';
+		if (nested) {
+			return nested;
+		}
+	}
+	return '';
+}
+
+/** Returns when a stored reminder should notify next, or null when nothing is pending. */
+function nextNotificationTime([, dueAt, , completed, snoozedUntil]) {
+	return completed ? snoozedUntil : dueAt;
 }
 
 function inlinePlainText(content) {
@@ -631,7 +655,6 @@ function buildTree(meta, timestamps, sort = { by: 'name', direction: 'asc' }) {
 	const notes = build(null, new Set());
 	const favorites = [...meta.favorites]
 		.filter(id => !!meta.notes[id])
-		.sort(compareIds)
 		.map(id => ({
 			id,
 			uid: meta.notes[id].uid,
@@ -774,6 +797,132 @@ export class VsmmStore {
 	async writeMetaFile(meta) {
 		await this.ensureRoot();
 		await writeFile(join(this.rootDir, META_FILE_NAME), serializeMeta(meta), 'utf8');
+	}
+
+	async readReminders() {
+		try {
+			const raw = await readFile(join(this.rootDir, REMINDERS_FILE_NAME), 'utf8');
+			return JSON.parse(raw).map(([uid, dueAt, reminderId = 'legacy', completed = false, snoozedUntil = null]) => [uid, dueAt, reminderId, completed, snoozedUntil]);
+		} catch (error) {
+			if (error.code === 'ENOENT') {
+				return [];
+			}
+			throw error;
+		}
+	}
+
+	async writeReminders(reminders) {
+		const target = join(this.rootDir, REMINDERS_FILE_NAME);
+		const temp = `${target}.${randomBytes(8).toString('hex')}.tmp`;
+		try {
+			await writeFile(temp, JSON.stringify(reminders) + '\n', 'utf8');
+			await rename(temp, target);
+		} finally {
+			await unlink(temp).catch(() => undefined);
+		}
+	}
+
+	async getReminders() {
+		return this.serialize(async () => {
+			const reminders = [];
+			const completedReminders = [];
+			let nextNotificationAt = null;
+			for (const reminder of await this.readReminders()) {
+				const [uid, dueAt, reminderId, completed] = reminder;
+				(completed ? completedReminders : reminders).push([uid, dueAt, reminderId]);
+				const time = nextNotificationTime(reminder);
+				if (time !== null && (nextNotificationAt === null || time < nextNotificationAt)) {
+					nextNotificationAt = time;
+				}
+			}
+			return { reminders, completedReminders, nextNotificationAt, serverTime: Date.now() };
+		});
+	}
+
+	async setReminder(uid, dueAt, reminderId = 'legacy') {
+		return this.serialize(async () => {
+			if (typeof reminderId !== 'string' || !/^(?:legacy|[a-f0-9]{32})$/.test(reminderId)) {
+				throw new Error('유효하지 않은 알림 ID입니다.');
+			}
+			if (dueAt !== null && (!Number.isSafeInteger(dueAt) || Math.abs(dueAt) > 8_640_000_000_000_000)) {
+				throw new Error('유효한 날짜와 시간을 선택하세요.');
+			}
+			const { meta } = await this.syncMetaUnlocked();
+			if (!uid || !Object.values(meta.notes).some(entry => entry.uid === uid)) {
+				const error = new Error('알림을 설정할 메모를 찾을 수 없습니다.');
+				error.statusCode = 404;
+				throw error;
+			}
+			const stored = await this.readReminders();
+			const matches = ([noteUid, , id]) => noteUid === uid && id === reminderId;
+			if ((stored.find(matches)?.[1] ?? null) === dueAt) {
+				return;
+			}
+			const reminders = stored.filter(reminder => !matches(reminder));
+			if (dueAt !== null) {
+				reminders.push([uid, dueAt, reminderId, dueAt <= Date.now()]);
+			}
+			await this.writeReminders(reminders);
+		});
+	}
+
+	/** Notifies once more in an hour without changing the scheduled date. */
+	async snoozeReminder(uid, reminderId = 'legacy') {
+		return this.serialize(async () => {
+			const reminders = await this.readReminders();
+			const index = reminders.findIndex(([noteUid, , id, completed]) => noteUid === uid && id === reminderId && completed);
+			if (index < 0) {
+				const error = new Error('다시 알릴 알림을 찾을 수 없습니다.');
+				error.statusCode = 404;
+				throw error;
+			}
+			const snoozedUntil = Date.now() + REMINDER_SNOOZE_MS;
+			reminders[index][4] = snoozedUntil;
+			await this.writeReminders(reminders);
+			return snoozedUntil;
+		});
+	}
+
+	async readReminderText(noteId, reminderId) {
+		try {
+			const { filePath } = await this.resolveNotePath(noteId, true);
+			return reminderText(readBlocks(await readFile(filePath, 'utf8')), reminderId);
+		} catch {
+			// The notification is still useful without the note text.
+			return '';
+		}
+	}
+
+	async claimDueReminders() {
+		return this.serialize(async () => {
+			const reminders = await this.readReminders();
+			const now = Date.now();
+			const isDue = reminder => {
+				const time = nextNotificationTime(reminder);
+				return time !== null && time <= now;
+			};
+			if (!reminders.some(isDue)) {
+				return [];
+			}
+			const { meta } = await this.syncMetaUnlocked();
+			const noteIds = new Map(Object.entries(meta.notes).map(([id, entry]) => [entry.uid, id]));
+			const updated = [];
+			const notifications = [];
+			for (const reminder of reminders) {
+				if (!isDue(reminder)) {
+					updated.push(reminder);
+					continue;
+				}
+				const [uid, dueAt, reminderId] = reminder;
+				const id = noteIds.get(uid);
+				if (id) {
+					updated.push([uid, dueAt, reminderId, true]);
+					notifications.push({ uid, reminderId, dueAt, name: displayName(id), text: await this.readReminderText(id, reminderId) });
+				}
+			}
+			await this.writeReminders(updated);
+			return notifications.sort((a, b) => a.dueAt - b.dueAt);
+		});
 	}
 
 	async collectTimestamps(ids) {
@@ -1145,6 +1294,25 @@ export class VsmmStore {
 			const nextMeta = { version: 1, notes: { ...meta.notes }, favorites: favs };
 			await this.writeMetaFile(nextMeta);
 			return { favorites: favs, meta: nextMeta };
+		});
+	}
+
+	/** Moves a favorite before another one, or to the end when `beforeId` is null. */
+	async moveFavorite(id, beforeId = null) {
+		return this.serialize(async () => {
+			const { meta } = await this.syncMetaUnlocked();
+			if (!meta.favorites.includes(id) || (beforeId !== null && !meta.favorites.includes(beforeId))) {
+				const error = new Error('즐겨찾기에서 메모를 찾을 수 없습니다.');
+				error.statusCode = 404;
+				throw error;
+			}
+			if (id === beforeId) {
+				return { favorites: meta.favorites };
+			}
+			const favorites = meta.favorites.filter(item => item !== id);
+			favorites.splice(beforeId === null ? favorites.length : favorites.indexOf(beforeId), 0, id);
+			await this.writeMetaFile({ version: 1, notes: { ...meta.notes }, favorites });
+			return { favorites };
 		});
 	}
 

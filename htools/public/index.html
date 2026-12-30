@@ -15,8 +15,8 @@
 	<link rel="icon" href="/icons/vshoon-logo.svg" type="image/svg+xml">
 	<link rel="apple-touch-icon" href="/icons/icon-180.png">
 	<link rel="stylesheet" href="/vendor/xterm/xterm.css">
-	<link rel="stylesheet" href="/vendor/blocknote/vsmm-blocknote.css">
-	<link rel="stylesheet" href="/styles.css?v=28">
+	<link rel="stylesheet" href="/vendor/blocknote/vsmm-blocknote.css?v=3">
+	<link rel="stylesheet" href="/styles.css?v=40">
 </head>
 <body>
 	<!-- Auth / Vault Unlock Screen -->
@@ -671,11 +671,12 @@
 	<div id="sql-suggest-popup" class="sql-suggest-popup" role="listbox" aria-label="SQL 자동완성" hidden></div>
 
 	<!-- Toast -->
+	<div id="vsmm-reminder-notifications" class="vsmm-reminder-notifications" role="region" aria-label="메모 알림" aria-live="polite"></div>
 	<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
 	<script src="/vendor/xterm/xterm.js"></script>
 	<script src="/vendor/xterm/addon-fit.js"></script>
-	<script src="/vendor/blocknote/vsmm-blocknote.js"></script>
-	<script type="module" src="/app.js?v=48"></script>
+	<script src="/vendor/blocknote/vsmm-blocknote.js?v=12"></script>
+	<script type="module" src="/app.js?v=57"></script>
 </body>
 </html>

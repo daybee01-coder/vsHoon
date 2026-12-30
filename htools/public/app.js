@@ -67,6 +67,11 @@ let activeTab = VALID_TABS.includes(params.get('tab'))
 	: (VALID_TABS.includes(savedSessionTab) ? savedSessionTab : 'vsmm');
 let deferredInstallPrompt = null;
 let toastTimer = null;
+let vsmmReminderTimer;
+let vsmmReminderStartupCheck;
+let refreshingVsmmReminders = false;
+let refreshVsmmRemindersAgain = false;
+const vsmmReminderChannel = 'BroadcastChannel' in window ? new BroadcastChannel('htools.vsmm.reminders') : null;
 let modalDragPos = null;
 const VSSH_SESSION_STORAGE_KEY = 'htools.vssh.sessionState';
 let sqlSaveTimer = null;
@@ -986,6 +991,9 @@ function showAuthScreen(initialized) {
 	closeAllVsmmFloatingWindows();
 	state.auth.initialized = initialized;
 	state.auth.unlocked = false;
+	clearTimeout(vsmmReminderTimer);
+	vsmmReminderStartupCheck = undefined;
+	qs('#vsmm-reminder-notifications').replaceChildren();
 	qs('#app-shell').hidden = true;
 	qs('#auth-screen').hidden = false;
 	qs('#auth-confirm-wrap').hidden = initialized;
@@ -1004,6 +1012,8 @@ async function enterApp() {
 	state.auth.unlocked = true;
 	qs('#auth-screen').hidden = true;
 	qs('#app-shell').hidden = false;
+	vsmmReminderStartupCheck = Symbol();
+	void refreshVsmmReminders();
 	switchTab(activeTab);
 	await Promise.all([
 		loadVsmmTree(),
@@ -1011,6 +1021,13 @@ async function enterApp() {
 		loadDbProfiles().then(() => loadDbSqlFiles()),
 		loadSettingsInfo()
 	]);
+	const reminderUid = new URLSearchParams(location.search).get('reminder');
+	if (reminderUid) {
+		const url = new URL(location.href);
+		url.searchParams.delete('reminder');
+		history.replaceState(history.state, '', url);
+		void openRemindedVsmmNote(reminderUid);
+	}
 	void syncLocalWslSessionsIntoTree();
 	await restoreVsshSessionState();
 }
@@ -1119,11 +1136,147 @@ async function loadVsmmTree() {
 	indexVsmmTree(state.vsmm.notes);
 	if (state.vsmm.inlineEdit) {
 		qsa('#vsmm-tree .tree-row, #vsmm-favorites .tree-row').forEach(el => {
-			el.classList.toggle('active', el.dataset.id === note.id);
+			el.classList.toggle('active', el.dataset.id === state.vsmm.selectedId);
 		});
 	} else {
 		renderVsmmTree();
 	}
+}
+
+function vsmmReminderActions(owner, persistNote) {
+	const uid = owner.note.uid;
+	let pendingSave = Promise.resolve();
+	let reading;
+	return {
+		async read(reminderId) {
+			await pendingSave;
+			reading ??= api('/api/vsmm/reminders').finally(() => { reading = undefined; });
+			const { reminders, completedReminders = [] } = await reading;
+			const matches = ([noteUid, , id = 'legacy']) => noteUid === uid && id === reminderId;
+			return (reminders.find(matches) ?? completedReminders.find(matches))?.[1] ?? null;
+		},
+		save(reminderId, dueAt) {
+			const save = pendingSave.then(async () => {
+				if (dueAt !== null) {
+					await owner.savingPromise;
+					if (owner.bn && owner.bn.getSerializedContent() !== owner.note.content) await persistNote();
+				}
+				await api('/api/vsmm/reminders', { method: 'PUT', body: { uid, reminderId, dueAt } });
+				vsmmReminderChannel?.postMessage('updated');
+				void refreshVsmmReminders();
+			});
+			pendingSave = save.catch(() => undefined);
+			return save;
+		},
+		reportError(error) {
+			toast(error.message);
+		},
+		allowBrowserNotifications: !isEmbeddedInVshoon && 'Notification' in window && 'serviceWorker' in navigator
+	};
+}
+
+async function refreshVsmmReminders() {
+	if (!state.auth.unlocked) return;
+	if (refreshingVsmmReminders) {
+		refreshVsmmRemindersAgain = true;
+		return;
+	}
+	clearTimeout(vsmmReminderTimer);
+	refreshingVsmmReminders = true;
+	const startupCheck = vsmmReminderStartupCheck;
+	let delay;
+	try {
+		const { nextNotificationAt: next, serverTime } = await api('/api/vsmm/reminders');
+		if (next !== null && next <= serverTime && state.auth.unlocked) {
+			const { notifications } = await api('/api/vsmm/reminders/due', { method: 'POST', body: {} });
+			for (const reminder of notifications) {
+				void showVsmmReminder(reminder, startupCheck !== undefined);
+			}
+			delay = 0;
+		} else if (next !== null) {
+			delay = Math.min(next - serverTime, 2_147_483_647);
+		}
+		if (vsmmReminderStartupCheck === startupCheck) vsmmReminderStartupCheck = undefined;
+	} catch {
+		delay = 30_000;
+	} finally {
+		refreshingVsmmReminders = false;
+		if (refreshVsmmRemindersAgain) delay = 0;
+		refreshVsmmRemindersAgain = false;
+		if (state.auth.unlocked && delay !== undefined) {
+			vsmmReminderTimer = setTimeout(refreshVsmmReminders, delay);
+		}
+	}
+}
+
+async function openRemindedVsmmNote(uid) {
+	if (!state.auth.unlocked) return;
+	try {
+		await loadVsmmTree();
+		const note = [...state.vsmm.noteById.values()].find(item => item.uid === uid);
+		if (!note) {
+			toast('알림에 연결된 메모를 찾을 수 없습니다.');
+			return;
+		}
+		switchTab('vsmm');
+		await openVsmmNote(note.id);
+	} catch (error) {
+		toast(error.message);
+	}
+}
+
+async function showVsmmReminder({ uid, name, reminderId, dueAt, text }, preferBrowserNotification) {
+	if (!state.auth.unlocked) return;
+	const due = new Date(dueAt);
+	const pad = value => String(value).padStart(2, '0');
+	const dueLabel = `${due.getFullYear()}.${pad(due.getMonth() + 1)}.${pad(due.getDate())} ${pad(due.getHours())}:${pad(due.getMinutes())}`;
+	if ((preferBrowserNotification || document.hidden) && !isEmbeddedInVshoon && window.Notification?.permission === 'granted') {
+		try {
+			const registration = await navigator.serviceWorker?.getRegistration();
+			if (!state.auth.unlocked) return;
+			if (registration?.active) {
+				await registration.showNotification(`${name} · ${dueLabel}`, {
+					body: text, icon: '/icons/icon-192.png', tag: `vsmm-reminder-${uid}-${reminderId}`, data: { uid, reminderId },
+					actions: [{ action: 'snooze', title: '1시간 뒤 다시 알림' }]
+				});
+				return;
+			}
+		} catch { /* Use the in-app notification when browser delivery fails. */ }
+	}
+	const card = document.createElement('div');
+	card.className = 'vsmm-reminder-card';
+	card.innerHTML = `
+		<div class="vsmm-reminder-heading"><span class="vsmm-reminder-name"></span><time class="vsmm-reminder-due"></time></div>
+		<div class="vsmm-reminder-text"></div>
+		<div class="btn-row">
+			<button type="button" class="btn small">1시간 뒤 다시 알림</button>
+			<button type="button" class="btn small primary">메모 열기</button>
+			<button type="button" class="btn small">닫기</button>
+		</div>`;
+	qs('.vsmm-reminder-name', card).textContent = name;
+	qs('.vsmm-reminder-due', card).textContent = dueLabel;
+	const textElement = qs('.vsmm-reminder-text', card);
+	textElement.textContent = text;
+	textElement.hidden = !text;
+	const [snooze, open, dismiss] = qsa('button', card);
+	snooze.addEventListener('click', async () => {
+		snooze.disabled = true;
+		try {
+			await api('/api/vsmm/reminders/snooze', { method: 'POST', body: { uid, reminderId } });
+			card.remove();
+			vsmmReminderChannel?.postMessage('updated');
+			void refreshVsmmReminders();
+		} catch (error) {
+			snooze.disabled = false;
+			toast(error.message);
+		}
+	});
+	open.addEventListener('click', () => {
+		card.remove();
+		void openRemindedVsmmNote(uid);
+	});
+	dismiss.addEventListener('click', () => card.remove());
+	qs('#vsmm-reminder-notifications').prepend(card);
 }
 
 function defaultTimestampName(format = 'markdown') {
@@ -1372,7 +1525,7 @@ function createVsmmRow(item, depth, isFavSection) {
 	if (state.vsmm.clipboard?.mode === 'cut' && state.vsmm.clipboard.ids.includes(item.id)) row.classList.add('cut');
 	row.style.paddingLeft = `${depth * 14 + 6}px`;
 	row.dataset.id = item.id;
-	if (!isFavSection) row.draggable = true;
+	row.draggable = true;
 
 	if (!isFavSection) {
 		const caret = document.createElement('span');
@@ -1429,7 +1582,7 @@ function createVsmmRow(item, depth, isFavSection) {
 	more.addEventListener('click', e => {
 		e.stopPropagation();
 		const r = more.getBoundingClientRect();
-		openVsmmItemMenu(item, r.left, r.bottom + 4);
+		openVsmmItemMenu(item, r.left, r.bottom + 4, isFavSection);
 	});
 
 	actions.append(starBtn, more);
@@ -1465,7 +1618,7 @@ function createVsmmRow(item, depth, isFavSection) {
 		e.stopPropagation();
 		state.vsmm.selectedId = item.id;
 		renderVsmmTree();
-		openVsmmItemMenu(item, e.clientX, e.clientY);
+		openVsmmItemMenu(item, e.clientX, e.clientY, isFavSection);
 	});
 
 	// Drag & drop reparenting
@@ -1496,11 +1649,58 @@ function createVsmmRow(item, depth, isFavSection) {
 				toast(err.message);
 			}
 		});
+	} else {
+		wireVsmmFavoriteDrag(row, item.id);
 	}
 	return row;
 }
 
-function openVsmmItemMenu(item, x, y) {
+/** Lets a favorite row be dragged above or below another favorite. */
+function wireVsmmFavoriteDrag(row, id) {
+	const clearMarker = () => row.classList.remove('drop-before', 'drop-after');
+	const isAfter = e => {
+		const rect = row.getBoundingClientRect();
+		return e.clientY > rect.top + rect.height / 2;
+	};
+	row.addEventListener('dragstart', e => {
+		state.vsmm.draggingFavoriteId = id;
+		e.dataTransfer.effectAllowed = 'move';
+		e.dataTransfer.setData('application/x-htools-vsmm-favorite', id);
+	});
+	row.addEventListener('dragend', () => { state.vsmm.draggingFavoriteId = null; });
+	row.addEventListener('dragover', e => {
+		if (!state.vsmm.draggingFavoriteId || state.vsmm.draggingFavoriteId === id) return;
+		e.preventDefault();
+		e.dataTransfer.dropEffect = 'move';
+		const after = isAfter(e);
+		row.classList.toggle('drop-before', !after);
+		row.classList.toggle('drop-after', after);
+	});
+	row.addEventListener('dragleave', clearMarker);
+	row.addEventListener('drop', e => {
+		clearMarker();
+		const draggedId = state.vsmm.draggingFavoriteId;
+		state.vsmm.draggingFavoriteId = null;
+		if (!draggedId || draggedId === id) return;
+		e.preventDefault();
+		e.stopPropagation();
+		const ids = state.vsmm.favorites.map(favorite => favorite.id).filter(favoriteId => favoriteId !== draggedId);
+		void moveVsmmFavorite(draggedId, isAfter(e) ? ids[ids.indexOf(id) + 1] ?? null : id);
+	});
+}
+
+async function moveVsmmFavorite(id, beforeId) {
+	try {
+		await api('/api/vsmm/notes/favorite/move', { method: 'POST', body: { id, beforeId } });
+		await loadVsmmTree();
+	} catch (error) {
+		toast(error.message);
+	}
+}
+
+function openVsmmItemMenu(item, x, y, isFavSection = false) {
+	const favoriteIds = isFavSection ? state.vsmm.favorites.map(favorite => favorite.id) : [];
+	const favoriteIndex = favoriteIds.indexOf(item.id);
 	const items = [
 		{ label: '창모드로 열기', onClick: () => void openVsmmFloatingWindow(item.id) },
 		{ label: '오른쪽 분단으로 열기', onClick: () => void openVsmmNoteInSplit(item.id, 'right') },
@@ -1509,6 +1709,8 @@ function openVsmmItemMenu(item, x, y) {
 		{ label: '하위 메모 추가', onClick: () => beginVsmmInline('newChildNote', item.id, 'markdown') },
 		{ label: '하위 텍스트 메모 추가 (.txt)', onClick: () => beginVsmmInline('newChildNote', item.id, 'text') },
 		{ label: item.pinned ? '즐겨찾기 해제' : '즐겨찾기에 고정', onClick: () => void toggleVsmmFavorite(item.id, !item.pinned) },
+		...(favoriteIndex > 0 ? [{ label: '즐겨찾기 위로 이동', onClick: () => void moveVsmmFavorite(item.id, favoriteIds[favoriteIndex - 1]) }] : []),
+		...(favoriteIndex >= 0 && favoriteIndex < favoriteIds.length - 1 ? [{ label: '즐겨찾기 아래로 이동', onClick: () => void moveVsmmFavorite(item.id, favoriteIds[favoriteIndex + 2] ?? null) }] : []),
 		{ label: '이름 바꾸기', shortcut: 'F2', onClick: () => beginVsmmInline('rename', item.id) },
 		{
 			label: item.format === 'text' ? 'Markdown 노트(.md)로 변환' : '텍스트 노트(.txt)로 변환',
@@ -1696,6 +1898,7 @@ function createVsmmTabEditor(note) {
 		bnHost.className = 'vsmm-blocknote-host';
 		stageEl.append(bnHost);
 		tab.bn = window.HtoolsBlockNote.mount(bnHost, {
+			reminder: vsmmReminderActions(tab, () => saveVsmmTab(tab, true)),
 			onChange() {
 				if (tab.closed) return;
 				scheduleAutoSave();
@@ -2887,6 +3090,7 @@ async function openVsmmFloatingWindow(noteId, opts = {}) {
 		bnHost.className = 'vsmm-blocknote-host';
 		bodyEl.append(bnHost);
 		win.bn = window.HtoolsBlockNote.mount(bnHost, {
+			reminder: vsmmReminderActions(win, () => saveVsmmFloatingWindow(win, true)),
 			onChange() {
 				if (win.closed) return;
 				scheduleFloatAutoSave();
@@ -8953,16 +9157,30 @@ function wireEvents() {
 	});
 	window.addEventListener('blur', () => { state.vsmm.wasBlurred = true; });
 	window.addEventListener('focus', () => {
+		void refreshVsmmReminders();
 		if (state.vsmm.wasBlurred) {
 			state.vsmm.wasBlurred = false;
 			void checkVsmmExternalChangesOnFocus();
 		}
 	});
 	document.addEventListener('visibilitychange', () => {
+		if (!document.hidden) void refreshVsmmReminders();
 		if (document.hidden) state.vsmm.wasBlurred = true;
 		else if (state.vsmm.wasBlurred) {
 			state.vsmm.wasBlurred = false;
 			void checkVsmmExternalChangesOnFocus();
+		}
+	});
+	vsmmReminderChannel?.addEventListener('message', () => void refreshVsmmReminders());
+	navigator.serviceWorker?.addEventListener('message', event => {
+		if (event.data?.type === 'vsmm-reminder-open' && typeof event.data.uid === 'string') {
+			if (state.auth.unlocked) {
+				void openRemindedVsmmNote(event.data.uid);
+			} else {
+				const url = new URL(location.href);
+				url.searchParams.set('reminder', event.data.uid);
+				history.replaceState(history.state, '', url);
+			}
 		}
 	});
 

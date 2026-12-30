@@ -1,9 +1,9 @@
-const CACHE_NAME = 'htools-shell-v55';
+const CACHE_NAME = 'htools-shell-v70';
 const APP_SHELL = [
 	'/',
 	'/index.html',
-	'/styles.css',
-	'/app.js?v=48',
+	'/styles.css?v=40',
+	'/app.js?v=57',
 	'/terminalIme.js?v=48',
 	'/vsshWorkspace.js?v=28',
 	'/sqlAutocomplete.js',
@@ -21,8 +21,8 @@ const APP_SHELL = [
 	'/vendor/xterm/xterm.css',
 	'/vendor/xterm/xterm.js',
 	'/vendor/xterm/addon-fit.js',
-	'/vendor/blocknote/vsmm-blocknote.css',
-	'/vendor/blocknote/vsmm-blocknote.js'
+	'/vendor/blocknote/vsmm-blocknote.css?v=3',
+	'/vendor/blocknote/vsmm-blocknote.js?v=12'
 ];
 
 self.addEventListener('install', event => {
@@ -39,6 +39,37 @@ self.addEventListener('activate', event => {
 			Promise.all(keys.filter(key => key !== CACHE_NAME).map(key => caches.delete(key)))
 		).then(() => self.clients.claim())
 	);
+});
+
+self.addEventListener('notificationclick', event => {
+	const { uid, reminderId } = event.notification.data ?? {};
+	const tag = reminderId ? `vsmm-reminder-${uid}-${reminderId}` : `vsmm-reminder-${uid}`;
+	if (typeof uid !== 'string' || event.notification.tag !== tag) return;
+	event.notification.close();
+	event.waitUntil((async () => {
+		if (event.action === 'snooze') {
+			const response = await fetch('/api/vsmm/reminders/snooze', {
+				method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ uid, reminderId })
+			}).catch(() => undefined);
+			if (response?.ok) {
+				const channel = new BroadcastChannel('htools.vsmm.reminders');
+				channel.postMessage('updated');
+				channel.close();
+				return;
+			}
+			// Open the note when snoozing fails, so the reminder is not lost silently.
+		}
+		const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+		const client = windows.find(window => new URL(window.url).pathname === '/');
+		if (client) {
+			await client.focus();
+			client.postMessage({ type: 'vsmm-reminder-open', uid });
+			return;
+		}
+		const url = new URL('/', self.location.origin);
+		url.searchParams.set('reminder', uid);
+		await self.clients.openWindow(url.href);
+	})());
 });
 
 self.addEventListener('fetch', event => {
