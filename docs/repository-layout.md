@@ -115,6 +115,9 @@ overlay path:
 }
 ```
 
+Extensions run in a separate process. The `VShoon: Attach to Extension Host` configuration (port
+5870) covers `extensions/vshoon-*/src`, and both compounds start it.
+
 So breakpoints belong in `src/vs/vshoon`, the same files you edit. `npm run sync` warns when an
 `overlay` entry has no matching override, because an unbound breakpoint is quiet and easy to
 misread as code that never ran.

@@ -39,7 +39,15 @@
 			"sourceMapPathOverrides": {
 				"${workspaceFolder}/.core/src/vs/vshoon/*": "${workspaceFolder}/src/vs/vshoon/*",
 				"${workspaceFolder}/.core/extensions/vshoon-start/*": "${workspaceFolder}/extensions/vshoon-start/*",
-				"${workspaceFolder}/.core/extensions/vshoon-ui-sample/*": "${workspaceFolder}/extensions/vshoon-ui-sample/*"
+				"${workspaceFolder}/.core/extensions/vshoon-ui-sample/*": "${workspaceFolder}/extensions/vshoon-ui-sample/*",
+				"${workspaceFolder}/.core/extensions/vshoon-dbconn/*": "${workspaceFolder}/extensions/vshoon-dbconn/*",
+				"${workspaceFolder}/.core/extensions/vshoon-decom/*": "${workspaceFolder}/extensions/vshoon-decom/*",
+				"${workspaceFolder}/.core/extensions/vshoon-vssh/*": "${workspaceFolder}/extensions/vshoon-vssh/*",
+				"${workspaceFolder}/.core/extensions/vshoon-vsearch/*": "${workspaceFolder}/extensions/vshoon-vsearch/*",
+				"${workspaceFolder}/.core/extensions/vshoon-spring/*": "${workspaceFolder}/extensions/vshoon-spring/*",
+				"${workspaceFolder}/.core/extensions/vshoon-vsmm/*": "${workspaceFolder}/extensions/vshoon-vsmm/*",
+				"${workspaceFolder}/.core/extensions/vshoon-htools/*": "${workspaceFolder}/extensions/vshoon-htools/*",
+				"${workspaceFolder}/.core/extensions/vshoon-language-pack-ko/*": "${workspaceFolder}/extensions/vshoon-language-pack-ko/*"
 			},
 			"presentation": {
 				"hidden": true
@@ -65,7 +73,15 @@
 			"sourceMapPathOverrides": {
 				"${workspaceFolder}/.core/src/vs/vshoon/*": "${workspaceFolder}/src/vs/vshoon/*",
 				"${workspaceFolder}/.core/extensions/vshoon-start/*": "${workspaceFolder}/extensions/vshoon-start/*",
-				"${workspaceFolder}/.core/extensions/vshoon-ui-sample/*": "${workspaceFolder}/extensions/vshoon-ui-sample/*"
+				"${workspaceFolder}/.core/extensions/vshoon-ui-sample/*": "${workspaceFolder}/extensions/vshoon-ui-sample/*",
+				"${workspaceFolder}/.core/extensions/vshoon-dbconn/*": "${workspaceFolder}/extensions/vshoon-dbconn/*",
+				"${workspaceFolder}/.core/extensions/vshoon-decom/*": "${workspaceFolder}/extensions/vshoon-decom/*",
+				"${workspaceFolder}/.core/extensions/vshoon-vssh/*": "${workspaceFolder}/extensions/vshoon-vssh/*",
+				"${workspaceFolder}/.core/extensions/vshoon-vsearch/*": "${workspaceFolder}/extensions/vshoon-vsearch/*",
+				"${workspaceFolder}/.core/extensions/vshoon-spring/*": "${workspaceFolder}/extensions/vshoon-spring/*",
+				"${workspaceFolder}/.core/extensions/vshoon-vsmm/*": "${workspaceFolder}/extensions/vshoon-vsmm/*",
+				"${workspaceFolder}/.core/extensions/vshoon-htools/*": "${workspaceFolder}/extensions/vshoon-htools/*",
+				"${workspaceFolder}/.core/extensions/vshoon-language-pack-ko/*": "${workspaceFolder}/extensions/vshoon-language-pack-ko/*"
 			},
 			"presentation": {
 				"hidden": true
@@ -78,17 +94,60 @@
 			"timeout": 30000,
 			"port": 5875,
 			"continueOnAttach": true,
+			// The extension host entry reconnects by itself, so end it when the main process ends.
+			"cascadeTerminateToConfigurations": [
+				"VShoon: Attach to Extension Host"
+			],
 			"outFiles": [
 				"${workspaceFolder}/.core/out/**/*.js"
 			],
 			"sourceMapPathOverrides": {
 				"${workspaceFolder}/.core/src/vs/vshoon/*": "${workspaceFolder}/src/vs/vshoon/*",
 				"${workspaceFolder}/.core/extensions/vshoon-start/*": "${workspaceFolder}/extensions/vshoon-start/*",
-				"${workspaceFolder}/.core/extensions/vshoon-ui-sample/*": "${workspaceFolder}/extensions/vshoon-ui-sample/*"
+				"${workspaceFolder}/.core/extensions/vshoon-ui-sample/*": "${workspaceFolder}/extensions/vshoon-ui-sample/*",
+				"${workspaceFolder}/.core/extensions/vshoon-dbconn/*": "${workspaceFolder}/extensions/vshoon-dbconn/*",
+				"${workspaceFolder}/.core/extensions/vshoon-decom/*": "${workspaceFolder}/extensions/vshoon-decom/*",
+				"${workspaceFolder}/.core/extensions/vshoon-vssh/*": "${workspaceFolder}/extensions/vshoon-vssh/*",
+				"${workspaceFolder}/.core/extensions/vshoon-vsearch/*": "${workspaceFolder}/extensions/vshoon-vsearch/*",
+				"${workspaceFolder}/.core/extensions/vshoon-spring/*": "${workspaceFolder}/extensions/vshoon-spring/*",
+				"${workspaceFolder}/.core/extensions/vshoon-vsmm/*": "${workspaceFolder}/extensions/vshoon-vsmm/*",
+				"${workspaceFolder}/.core/extensions/vshoon-htools/*": "${workspaceFolder}/extensions/vshoon-htools/*",
+				"${workspaceFolder}/.core/extensions/vshoon-language-pack-ko/*": "${workspaceFolder}/extensions/vshoon-language-pack-ko/*"
 			},
 			"presentation": {
 				"group": "1_vshoon",
 				"order": 1
+			}
+		},
+		{
+			// Extensions run in their own process. With VSCODE_DEV set it listens on 5870 by default,
+			// but only once a workbench window opens, so wait for it and reconnect after a reload.
+			"type": "node",
+			"request": "attach",
+			"name": "VShoon: Attach to Extension Host",
+			"timeout": 0,
+			"restart": true,
+			"port": 5870,
+			"outFiles": [
+				"${workspaceFolder}/.core/out/**/*.js",
+				"${workspaceFolder}/.core/extensions/vshoon-*/out/**/*.js"
+			],
+			"sourceMapPathOverrides": {
+				"${workspaceFolder}/.core/src/vs/vshoon/*": "${workspaceFolder}/src/vs/vshoon/*",
+				"${workspaceFolder}/.core/extensions/vshoon-start/*": "${workspaceFolder}/extensions/vshoon-start/*",
+				"${workspaceFolder}/.core/extensions/vshoon-ui-sample/*": "${workspaceFolder}/extensions/vshoon-ui-sample/*",
+				"${workspaceFolder}/.core/extensions/vshoon-dbconn/*": "${workspaceFolder}/extensions/vshoon-dbconn/*",
+				"${workspaceFolder}/.core/extensions/vshoon-decom/*": "${workspaceFolder}/extensions/vshoon-decom/*",
+				"${workspaceFolder}/.core/extensions/vshoon-vssh/*": "${workspaceFolder}/extensions/vshoon-vssh/*",
+				"${workspaceFolder}/.core/extensions/vshoon-vsearch/*": "${workspaceFolder}/extensions/vshoon-vsearch/*",
+				"${workspaceFolder}/.core/extensions/vshoon-spring/*": "${workspaceFolder}/extensions/vshoon-spring/*",
+				"${workspaceFolder}/.core/extensions/vshoon-vsmm/*": "${workspaceFolder}/extensions/vshoon-vsmm/*",
+				"${workspaceFolder}/.core/extensions/vshoon-htools/*": "${workspaceFolder}/extensions/vshoon-htools/*",
+				"${workspaceFolder}/.core/extensions/vshoon-language-pack-ko/*": "${workspaceFolder}/extensions/vshoon-language-pack-ko/*"
+			},
+			"presentation": {
+				"group": "1_vshoon",
+				"order": 2
 			}
 		},
 
@@ -206,7 +265,8 @@
 			"stopAll": true,
 			"configurations": [
 				"VShoon: Start Window Internal",
-				"VShoon: Attach to Main Process"
+				"VShoon: Attach to Main Process",
+				"VShoon: Attach to Extension Host"
 			],
 			"presentation": {
 				"group": "0_vshoon",
@@ -218,7 +278,8 @@
 			"stopAll": true,
 			"configurations": [
 				"VShoon: Main Process Internal",
-				"VShoon: Attach to Main Process"
+				"VShoon: Attach to Main Process",
+				"VShoon: Attach to Extension Host"
 			],
 			"presentation": {
 				"group": "0_vshoon",
